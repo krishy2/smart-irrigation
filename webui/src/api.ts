@@ -80,13 +80,33 @@ export async function refresh(...what: ('info' | 'state' | 'weather' | 'zones' |
 
 export function loggedIn() {
   unauthorized = false;
-  refresh();
-  connectSocket();
+  refresh().then(connectSocket);
 }
 
 let ws: WebSocket | { close(): void } | undefined;
+let poll: ReturnType<typeof setInterval> | undefined;
 export function connectSocket() {
   ws?.close();
+  if (poll) clearInterval(poll);
+  if (store.info?.caps?.ws === false) {
+    // Devices without WebSocket (Sonoff/ESP8285): poll the state.
+    let lastSkip = '';
+    const tick = async () => {
+      try {
+        store.state = await api<State>('GET', '/api/state');
+        store.connected = true;
+        const k = JSON.stringify(store.state?.last_skip) + store.state?.running.program;
+        if (k !== lastSkip) { lastSkip = k; refresh('weather'); }
+      } catch {
+        store.connected = false;
+      }
+      emit();
+    };
+    tick();
+    poll = setInterval(tick, 2000);
+    ws = { close: () => poll && clearInterval(poll) };
+    return;
+  }
   const onMessage = (msg: { topic: string; data: any }) => {
     if (msg.topic === 'state') store.state = msg.data;
     if (msg.topic === 'event' && ['program_end', 'skip', 'zone_stop'].includes(msg.data.type)) refresh('weather');

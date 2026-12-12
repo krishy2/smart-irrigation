@@ -20,13 +20,28 @@ static TaskHandle_t s_task;
 #define RETRY_MS   (5 * 60 * 1000)
 #define MAX_RESP   8192
 
-static bool arr3(const cJSON *daily, const char *key, float out[3])
+/* past_days=7, forecast_days=2: index 6 = yesterday, 7 = today, 8 = tomorrow. */
+#define W_DAYS  9
+#define W_YEST  6
+
+/* Copy yesterday/today/tomorrow into out[3]; optionally the 7-day mean (index 1..7). */
+static bool arr3(const cJSON *daily, const char *key, float out[3], float *mean7)
 {
     const cJSON *a = cJSON_GetObjectItem(daily, key);
-    if (!cJSON_IsArray(a) || cJSON_GetArraySize(a) < 3) return false;
+    if (!cJSON_IsArray(a) || cJSON_GetArraySize(a) < W_DAYS) return false;
     for (int i = 0; i < 3; i++) {
-        const cJSON *x = cJSON_GetArrayItem(a, i);
+        const cJSON *x = cJSON_GetArrayItem(a, W_YEST + i);
         out[i] = cJSON_IsNumber(x) ? (float)x->valuedouble : 0;
+    }
+    if (mean7) {
+        float sum = 0;
+        int n = 0;
+        for (int i = W_YEST - 5; i <= W_YEST + 1; i++) {
+            const cJSON *x = cJSON_GetArrayItem(a, i);
+            if (cJSON_IsNumber(x)) { sum += (float)x->valuedouble; n++; }
+        }
+        if (n < 5) return false;
+        *mean7 = sum / n;
     }
     return true;
 }
@@ -77,7 +92,7 @@ static void fetch(void)
              "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
              "&daily=et0_fao_evapotranspiration,precipitation_sum,precipitation_probability_max,"
              "temperature_2m_min,temperature_2m_max,wind_speed_10m_max,sunrise,sunset"
-             "&timezone=auto&past_days=1&forecast_days=2",
+             "&timezone=auto&past_days=7&forecast_days=2",
              lat, lon);
     int status;
     char *body = http_get(url, &status);
@@ -95,11 +110,14 @@ static void fetch(void)
     const cJSON *daily = cJSON_GetObjectItem(j, "daily");
     weather_info_t w = { 0 };
     float prob[3] = { 0 };
-    bool ok = daily && arr3(daily, "et0_fao_evapotranspiration", w.et0) && arr3(daily, "precipitation_sum", w.rain) &&
-              arr3(daily, "temperature_2m_min", w.tmin) && arr3(daily, "temperature_2m_max", w.tmax) &&
-              arr3(daily, "wind_speed_10m_max", w.wind);
-    arr3(daily, "precipitation_probability_max", prob);
-    const cJSON *t1 = cJSON_GetArrayItem(cJSON_GetObjectItem(daily, "time"), 1);
+    bool ok = daily && arr3(daily, "et0_fao_evapotranspiration", w.et0, NULL) && arr3(daily, "precipitation_sum", w.rain, NULL) &&
+              arr3(daily, "temperature_2m_min", w.tmin, NULL) && arr3(daily, "temperature_2m_max", w.tmax, NULL) &&
+              arr3(daily, "wind_speed_10m_max", w.wind, NULL);
+    arr3(daily, "precipitation_probability_max", prob, NULL);
+    float tmp3[3];
+    w.has_week = ok && arr3(daily, "temperature_2m_max", tmp3, &w.tmax_mean7) &&
+                 arr3(daily, "et0_fao_evapotranspiration", tmp3, &w.et0_mean7);
+    const cJSON *t1 = cJSON_GetArrayItem(cJSON_GetObjectItem(daily, "time"), W_YEST + 1);
     unsigned y, m, d;
     if (!ok || !cJSON_IsString(t1) || sscanf(t1->valuestring, "%u-%u-%u", &y, &m, &d) != 3) {
         snprintf(g_weather.error, sizeof(g_weather.error), "unexpected response");
@@ -131,8 +149,11 @@ static void fetch(void)
         .tmin_today = w.tmin[1],
         .tmax_today = w.tmax[1],
         .wind_max_kmh = w.wind[1],
-        .sunrise_min = iso_minute(daily, "sunrise", 1),
-        .sunset_min = iso_minute(daily, "sunset", 1),
+        .sunrise_min = iso_minute(daily, "sunrise", W_YEST + 1),
+        .sunset_min = iso_minute(daily, "sunset", W_YEST + 1),
+        .has_week = w.has_week,
+        .tmax_mean7 = w.tmax_mean7,
+        .et0_mean7 = w.et0_mean7,
     };
     irr_engine_set_weather(&g_engine, &ew, w.today);
     app_unlock();

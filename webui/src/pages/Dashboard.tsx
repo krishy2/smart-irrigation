@@ -63,6 +63,9 @@ export function Dashboard() {
       </div>
 
       {state.mode === 'off' && <div class="banner warn">⏸ The controller is off. Scheduled programs will not run.</div>}
+      {state.season?.dormant && state.mode !== 'off' && (
+        <div class="banner info">❄ Winter shutdown: scheduled programs are paused{state.season.tmax7 !== undefined ? ` (7-day high ${state.season.tmax7} °C)` : ''}. Manual runs still work.</div>
+      )}
       {state.rain_delay_until && <div class="banner info">☔ Rain delay until {relDay(state.rain_delay_until)}.</div>}
 
       <div class="grid">

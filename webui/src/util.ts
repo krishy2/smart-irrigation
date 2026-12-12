@@ -23,6 +23,7 @@ export const SKIP_TEXT: Record<string, string> = {
   season: 'Out of season',
   no_water_needed: 'Soil still has enough water',
   overlap: 'Another program was running',
+  season_off: 'Winter shutdown',
 };
 
 export const pad = (n: number) => String(n).padStart(2, '0');

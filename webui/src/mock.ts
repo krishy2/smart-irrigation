@@ -28,6 +28,9 @@ const zones: Zone[] = [
   zone(8, 'Terrace pots', 'drip'),
 ];
 
+const sonoff = q.get('board') === 'sonoff';
+if (sonoff) zones.splice(4);    // Sonoff 4CH: 4 relays
+
 const programs: Program[] = [
   {
     id: 1, enabled: true, name: 'Lawns early', starts: [{ type: 'sunrise', minute: -90 }],
@@ -83,6 +86,17 @@ let state: State = {
   zones: zones.map((z) => ({ id: z.id, on: z.id === 2, remaining: z.id === 2 ? 754 : 0, deficit: [9.5, 11.2, 14.1, 6.0, 22.3, 12.8, 0, 9.0][z.id - 1] })),
   sensors: { rain: false }, last_skip: null, time_valid: true, local_time: `${dayOff(0)}T05:58`,
 };
+if (sonoff) {
+  programs[1].steps = programs[1].steps.filter((s) => s.zone <= 4);
+  programs[2].steps = programs[2].steps.filter((s) => s.zone <= 4);
+  state.zones = state.zones.slice(0, 4);
+  state.master_on = false;
+}
+if (q.get('winter')) {
+  state.season = { dormant: true, tmax7: 13.4, et07: 0.9 };
+  state.next_run = null;
+  state.last_skip = { reason: 'season_off', program: 1 };
+}
 if (q.get('idle')) {
   state.running = { phase: 'idle', zone: 0, program: 0, remaining: 0, queue_remaining: 0 };
   state.zones.forEach((z) => (z.on = false));
@@ -94,6 +108,12 @@ const info: Info = {
   provisioned: !q.get('setup'), rain_input: true, uptime: 273840, free_heap: 182344,
   network: { connected: true, ssid: 'HomeNet', ip: '192.168.1.48', rssi: -58, ap: false, ap_ssid: 'Irrigation-3F2A' },
 };
+if (sonoff) {
+  Object.assign(info, {
+    model: 'SONOFF-4CH', board: 'Sonoff 4CH R2 (ESP8285)', outputs: 4, name: 'Sonoff irrigation', rain_input: false, free_heap: 21480,
+    caps: { ws: false, tokens: true, history: true, ota_two_step: true }, ota: { free: 528384, size: 430080, minimal: false },
+  });
+}
 
 const settings: Settings = {
   provisioned: true, device_name: 'Garden controller', wifi_ssid: 'HomeNet', lat: 41.3874, lon: 2.1686,
@@ -104,9 +124,11 @@ const settings: Settings = {
   irrigation: {
     master: { enabled: true, output: 8, lead: 2, lag: 5 },
     skip: { rain_sensor: true, rain_forecast_mm: 5, rain_forecast_prob: 60, rain_past_mm: 0, freeze: true, freeze_c: 2, wind: false, wind_kmh: 30 },
+    dormancy: { mode: 'climate', tmax_c: 15, et0_mm: 1, margin_c: 3, resume_days: 3, from: '11-01', to: '02-28' },
     max_zone_runtime: 7200, et0_reference: 6, max_adjust_pct: 200,
   },
 };
+if (sonoff) settings.irrigation.master = { enabled: false, output: 255, lead: 2, lag: 5 };
 
 const now = Math.floor(Date.now() / 1000);
 const history: HistoryEntry[] = [

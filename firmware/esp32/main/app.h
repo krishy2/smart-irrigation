@@ -10,6 +10,7 @@
 #include "cJSON.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "irr/api.h"
 #include "irr/engine.h"
 
 #define FW_VERSION "0.1.0"
@@ -59,6 +60,8 @@ typedef struct {
     char error[64];
     int32_t today;              /* local day number of index 1 */
     float et0[3], rain[3], tmin[3], tmax[3], wind[3];
+    bool has_week;
+    float tmax_mean7, et0_mean7;
     uint8_t rain_prob[3];
     char tz_name[48];
 } weather_info_t;
@@ -77,6 +80,8 @@ extern irr_engine_t g_engine;
 extern app_settings_t g_set;
 extern weather_info_t g_weather;
 extern net_status_t g_net;
+extern irr_ext_rain_t g_ext_rain;   /* rain sensor over MQTT */
+extern uint32_t g_config_rev;       /* bumped on every config/settings save */
 
 void app_lock(void);
 void app_unlock(void);
@@ -101,6 +106,8 @@ void app_on_event(const irr_event_t *ev);
 cJSON *app_state_json(void);
 cJSON *app_weather_json(void);
 cJSON *app_info_json(void);
+void app_location_get(irr_location_t *loc);
+void app_location_set(const irr_location_t *loc);
 
 /* settings.c */
 void settings_defaults(app_settings_t *s);
@@ -139,6 +146,8 @@ void mqtt_start(void);
 void mqtt_restart(void);
 void mqtt_publish_event(const irr_event_t *ev);
 void mqtt_publish_state(void);
+void mqtt_publish_config(void);     /* if changed since last call (or forced) */
+void mqtt_config_dirty(void);
 void weather_start(void);
 void weather_refresh_now(void);
 void display_start(void);

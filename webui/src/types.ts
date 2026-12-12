@@ -60,6 +60,7 @@ export interface State {
   zones: ZoneState[];
   sensors: { rain: boolean | null };
   last_skip: { reason: string; program: number } | null;
+  season?: { dormant: boolean; tmax7?: number; et07?: number };
   time_valid: boolean;
   local_time?: string;
 }
@@ -98,6 +99,9 @@ export interface Info {
   uptime: number;
   free_heap: number;
   network: { connected: boolean; ssid: string; ip: string; rssi: number; ap: boolean; ap_ssid: string };
+  /* absent = ESP32 defaults (all true) */
+  caps?: { ws?: boolean; tokens?: boolean; history?: boolean; ota_two_step?: boolean };
+  ota?: { free: number; size: number; minimal: boolean };
 }
 
 export interface HistoryEntry {
@@ -123,6 +127,7 @@ export interface Irrigation {
     wind: boolean;
     wind_kmh: number;
   };
+  dormancy: { mode: 'off' | 'climate' | 'dates'; tmax_c: number; et0_mm: number; margin_c: number; resume_days: number; from: string; to: string };
   max_zone_runtime: number;
   et0_reference: number;
   max_adjust_pct: number;

@@ -23,6 +23,14 @@ const shots = [
   ['setup-welcome', '?setup=1', '/', 390, 844, 'light', null, 2],
   ['dashboard-dark', '?idle=1', '/', 1280, 860, 'dark'],
   ['kiosk-control4', '?kiosk=1', '/', 1024, 600],
+  ['settings-winter', '?idle=1', '/settings', 1280, 1400, 'light', 'winter'],
+  // Sonoff 4CH R2 (ESP8285) firmware
+  ['sonoff-dashboard', '?board=sonoff', '/', 1280, 860],
+  ['sonoff-dashboard-winter', '?board=sonoff&idle=1&winter=1', '/', 1280, 860],
+  ['sonoff-dashboard-phone', '?board=sonoff', '/', 390, 844, 'light', null, 2],
+  ['sonoff-program-editor', '?board=sonoff&idle=1', '/programs/2', 1280, 1250],
+  ['sonoff-zones', '?board=sonoff', '/zones', 1280, 640],
+  ['sonoff-settings', '?board=sonoff&idle=1', '/settings', 1280, 1400],
 ];
 
 for (const [name, query, hash, w, h, scheme = 'light', action = null, dpr = 1] of shots) {

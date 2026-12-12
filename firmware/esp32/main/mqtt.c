@@ -6,7 +6,9 @@
 #include <string.h>
 
 #include "app.h"
+#include "board.h"
 #include "esp_log.h"
+#include "irr/api.h"
 #include "irr/json.h"
 #include "mqtt_client.h"
 
@@ -121,6 +123,7 @@ static void ha_discovery(void)
         { "sensor", "factor", "Weather adjustment", "{{ value_json.factor }}", "%", "weather" },
         { "sensor", "next", "Next run", "{{ value_json.next_run.at if value_json.next_run else 'none' }}", NULL, "state" },
         { "binary_sensor", "rain", "Rain sensor", "{{ 'ON' if value_json.rain else 'OFF' }}", NULL, "sensors" },
+        { "binary_sensor", "dormant", "Winter shutdown", "{{ 'ON' if value_json.season.dormant else 'OFF' }}", NULL, "state" },
     };
     for (size_t i = 0; i < sizeof(S) / sizeof(S[0]); i++) {
         cJSON *c = cJSON_CreateObject();
@@ -157,58 +160,75 @@ static void ha_discovery(void)
     app_unlock();
 }
 
+/* ---------------------------------------------------------- config */
+
+static volatile bool s_cfg_dirty = true;
+
+void mqtt_config_dirty(void)
+{
+    s_cfg_dirty = true;
+}
+
+/* Publish all config/... topics (docs/MQTT.md). */
+void mqtt_publish_config(void)
+{
+    if (!s_connected || !s_cfg_dirty) return;
+    s_cfg_dirty = false;
+    char sub[32], rev[12];
+    app_lock();
+    cJSON *zones = cJSON_CreateArray();
+    for (uint8_t i = 0; i < g_cfg.n_zones; i++) cJSON_AddItemToArray(zones, irr_json_zone(&g_cfg.zones[i]));
+    pub_json("config/zones", zones, true);
+    cJSON *ids = cJSON_CreateArray();
+    for (uint8_t id = 1; id <= IRR_MAX_PROGRAMS; id++) {
+        const irr_program_t *p = irr_find_program(&g_cfg, id);
+        snprintf(sub, sizeof(sub), "config/program/%u", id);
+        if (p) {
+            cJSON_AddItemToArray(ids, cJSON_CreateNumber(id));
+            pub_json(sub, irr_json_program(p), true);
+        } else {
+            pub(sub, "", true);     /* clear retained */
+        }
+    }
+    pub_json("config/programs", ids, true);
+    pub_json("config/system", irr_json_system(&g_cfg, g_set.manual_default_min), true);
+    irr_location_t loc;
+    app_location_get(&loc);
+    pub_json("config/location", irr_json_location(&loc), true);
+    snprintf(rev, sizeof(rev), "%lu", (unsigned long)g_config_rev);
+    pub("config/rev", rev, true);
+    app_unlock();
+}
+
 /* ---------------------------------------------------------- commands */
 
 static void handle_cmd(const char *sub, const char *data)
 {
+    static irr_config_t scratch;
     irr_now_t n;
-    cJSON *j = cJSON_Parse(data);
-    const cJSON *action = cJSON_GetObjectItem(j, "action");
-    const char *act = cJSON_IsString(action) ? action->valuestring : NULL;
-    int id = 0;
+    irr_location_t loc;
+    irr_api_result_t res;
 
     app_lock();
     app_now(&n);
-    if (sscanf(sub, "zone/%d", &id) == 1) {
-        uint32_t secs = g_set.manual_default_min * 60;
-        const cJSON *d = cJSON_GetObjectItem(j, "duration");
-        if (cJSON_IsNumber(d) && d->valuedouble > 0) secs = (uint32_t)d->valuedouble;
-        bool on;
-        if (act) {
-            on = strcmp(act, "on") == 0;
-        } else if (strcasecmp(data, "ON") == 0) {
-            on = true;
-        } else if (strcasecmp(data, "OFF") == 0) {
-            on = false;
-        } else {
-            int mins = atoi(data);      /* plain number = minutes */
-            on = mins > 0;
-            if (on) secs = (uint32_t)mins * 60;
-        }
-        if (on) irr_engine_run_zone(&g_engine, (uint8_t)id, secs, IRR_SRC_REMOTE, &n);
-        else irr_engine_stop_zone(&g_engine, (uint8_t)id, &n);
-    } else if (sscanf(sub, "program/%d", &id) == 1) {
-        if (act && strcmp(act, "stop") == 0) irr_engine_stop_all(&g_engine, &n);
-        else irr_engine_run_program(&g_engine, (uint8_t)id, IRR_SRC_REMOTE, true, &n);
-    } else if (strcmp(sub, "stop_all") == 0) {
-        irr_engine_stop_all(&g_engine, &n);
-    } else if (strcmp(sub, "mode") == 0) {
-        const cJSON *m = cJSON_GetObjectItem(j, "mode");
-        if (cJSON_IsString(m)) {
-            irr_engine_set_mode(&g_engine, strcmp(m->valuestring, "off") == 0 ? IRR_MODE_OFF : IRR_MODE_AUTO, &n);
-            app_save_runtime();
-        }
-    } else if (strcmp(sub, "rain_delay") == 0) {
-        const cJSON *d = cJSON_GetObjectItem(j, "days");
-        if (cJSON_IsNumber(d) && d->valueint >= 0 && d->valueint <= 30) {
-            irr_engine_set_rain_delay(&g_engine, (uint8_t)d->valueint, &n);
-            app_save_runtime();
-        }
-    } else {
-        ESP_LOGW(TAG, "unknown command %s", sub);
+    app_location_get(&loc);
+    irr_api_ctx_t c = {
+        .cfg = &g_cfg, .scratch = &scratch, .engine = &g_engine, .loc = &loc,
+        .manual_default_min = &g_set.manual_default_min, .ext_rain = &g_ext_rain,
+        .n_outputs = board_info()->n_outputs, .now = &n,
+    };
+    int f = irr_api_handle(&c, sub, data, &res);
+    if (f & IRR_API_SETTINGS) {
+        app_location_set(&loc);
+        app_save_settings();
     }
+    if (f & IRR_API_CONFIG) app_save_config();
+    if (f & IRR_API_RUNTIME) app_save_runtime();
+    if (f & IRR_API_REPUBLISH) s_cfg_dirty = true;
+    if (f & IRR_API_RESULT) pub_json("config/result", irr_api_result_json(&res, g_config_rev), false);
     app_unlock();
-    cJSON_Delete(j);
+    if (f & IRR_API_WEATHER) weather_refresh_now();
+    if (!res.ok && (f & IRR_API_RESULT)) ESP_LOGW(TAG, "cmd/%s rejected: %s", sub, res.error);
     app_notify();
 }
 
@@ -226,6 +246,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         snprintf(t, sizeof(t), "%s/cmd/#", s_base);
         esp_mqtt_client_subscribe(s_cli, t, 1);
         if (g_set.mqtt_ha_discovery) ha_discovery();
+        s_cfg_dirty = true;
         app_lock();
         cJSON *info = app_info_json();
         app_unlock();
@@ -237,16 +258,21 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_connected = false;
         break;
     case MQTT_EVENT_DATA: {
+        /* Whole message in one event (buffer >= max payload); retained commands are ignored. */
         size_t bl = strlen(s_base) + 5;     /* "<base>/cmd/" */
-        if (e->topic_len <= (int)bl || e->data_len > 512) break;
-        char sub[48], payload[513];
+        if (e->retain || e->current_data_offset != 0 || e->data_len != e->total_data_len) break;
+        if (e->topic_len <= (int)bl || e->data_len > IRR_API_MAX_PAYLOAD) break;
+        char sub[48];
         int sl = e->topic_len - (int)bl;
         if (sl >= (int)sizeof(sub)) break;
         memcpy(sub, e->topic + bl, sl);
         sub[sl] = 0;
+        char *payload = malloc(e->data_len + 1);
+        if (!payload) break;
         memcpy(payload, e->data, e->data_len);
         payload[e->data_len] = 0;
         handle_cmd(sub, payload);
+        free(payload);
         break;
     }
     default:
@@ -267,6 +293,7 @@ void mqtt_start(void)
         .credentials.authentication.password = g_set.mqtt_pass[0] ? g_set.mqtt_pass : NULL,
         .session.last_will = { .topic = lwt_topic, .msg = "offline", .qos = 1, .retain = 1 },
         .network.reconnect_timeout_ms = 10000,
+        .buffer.size = IRR_API_MAX_PAYLOAD + 256,
     };
     app_unlock();
     if (!en) {

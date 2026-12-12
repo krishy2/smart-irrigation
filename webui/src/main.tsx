@@ -34,8 +34,7 @@ function App() {
   const s = useStore();
   const path = useHash();
   useEffect(() => {
-    refresh();
-    connectSocket();
+    refresh().then(connectSocket);
   }, []);
 
   if (!s.info) return <div class="center muted">Connecting…</div>;

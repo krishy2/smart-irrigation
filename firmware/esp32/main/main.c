@@ -20,6 +20,8 @@ irr_engine_t g_engine;
 app_settings_t g_set;
 weather_info_t g_weather;
 net_status_t g_net;
+irr_ext_rain_t g_ext_rain;
+uint32_t g_config_rev;
 
 static SemaphoreHandle_t s_lock;
 static TaskHandle_t s_pub_task;
@@ -95,12 +97,41 @@ static cJSON *nvs_get_json(const char *key)
 
 void app_save_config(void)
 {
-    nvs_put_json("cfg", irr_json_config(&g_cfg));
+    g_config_rev++;
+    cJSON *j = irr_json_config(&g_cfg);
+    cJSON_AddNumberToObject(j, "rev", g_config_rev);
+    nvs_put_json("cfg", j);
+    mqtt_config_dirty();
 }
 
 void app_save_settings(void)
 {
+    irr_engine_set_latitude(&g_engine, g_set.lat);
     nvs_put_json("set", settings_to_json(&g_set, true));
+    mqtt_config_dirty();
+}
+
+void app_location_get(irr_location_t *l)
+{
+    memset(l, 0, sizeof(*l));
+    l->lat = g_set.lat;
+    l->lon = g_set.lon;
+    snprintf(l->name, sizeof(l->name), "%s", g_set.location_name);
+    l->weather_enabled = g_set.weather_enabled;
+    l->tz_auto = g_set.tz_auto;
+    l->utc_offset_s = g_set.utc_offset_s;
+    snprintf(l->tz_name, sizeof(l->tz_name), "%s", g_set.tz_name);
+}
+
+void app_location_set(const irr_location_t *l)
+{
+    g_set.lat = l->lat;
+    g_set.lon = l->lon;
+    snprintf(g_set.location_name, sizeof(g_set.location_name), "%s", l->name);
+    g_set.weather_enabled = l->weather_enabled;
+    g_set.tz_auto = l->tz_auto;
+    g_set.utc_offset_s = l->utc_offset_s;
+    snprintf(g_set.tz_name, sizeof(g_set.tz_name), "%s", l->tz_name);
 }
 
 void app_save_runtime(void)
@@ -109,6 +140,9 @@ void app_save_runtime(void)
     cJSON_AddNumberToObject(j, "mode", g_engine.mode);
     cJSON_AddNumberToObject(j, "rain_delay_until", g_engine.rain_delay_until);
     cJSON_AddNumberToObject(j, "bucket_day", g_engine.bucket_day);
+    cJSON_AddBoolToObject(j, "dormant", g_engine.dormant);
+    cJSON_AddNumberToObject(j, "resume_count", g_engine.resume_count);
+    cJSON_AddNumberToObject(j, "dormancy_day", g_engine.dormancy_day);
     cJSON *d = cJSON_AddArrayToObject(j, "deficit");
     for (int i = 0; i < IRR_MAX_ZONES; i++) {
         cJSON_AddItemToArray(d, cJSON_CreateNumber(g_engine.deficit[i]));
@@ -127,6 +161,12 @@ static void load_runtime(void)
     if ((x = cJSON_GetObjectItem(j, "mode")) && cJSON_IsNumber(x)) g_engine.mode = (irr_mode_t)x->valueint;
     if ((x = cJSON_GetObjectItem(j, "rain_delay_until")) && cJSON_IsNumber(x)) g_engine.rain_delay_until = x->valueint;
     if ((x = cJSON_GetObjectItem(j, "bucket_day")) && cJSON_IsNumber(x)) g_engine.bucket_day = x->valueint;
+    const cJSON *dm = cJSON_GetObjectItem(j, "dormant");
+    const cJSON *rc = cJSON_GetObjectItem(j, "resume_count");
+    const cJSON *dd = cJSON_GetObjectItem(j, "dormancy_day");
+    if (cJSON_IsBool(dm) && cJSON_IsNumber(rc) && cJSON_IsNumber(dd)) {
+        irr_engine_set_dormancy_state(&g_engine, cJSON_IsTrue(dm), (uint8_t)rc->valueint, dd->valueint);
+    }
     cJSON *d = cJSON_GetObjectItem(j, "deficit");
     int i = 0;
     cJSON_ArrayForEach(x, d) {
@@ -154,7 +194,10 @@ void app_load_all(void)
     }
     cJSON *c = nvs_get_json("cfg");
     if (c) {
-        irr_config_t tmp = g_cfg;
+        static irr_config_t tmp;
+        tmp = g_cfg;
+        const cJSON *rev = cJSON_GetObjectItem(c, "rev");
+        if (cJSON_IsNumber(rev)) g_config_rev = (uint32_t)rev->valuedouble;
         const char *err = irr_json_parse_config(c, &tmp);
         if (!err) {
             err = irr_config_validate(&tmp, outs);
@@ -278,7 +321,7 @@ cJSON *app_state_json(void)
     }
 
     cJSON *sens = cJSON_AddObjectToObject(j, "sensors");
-    if (board_has_rain_input()) {
+    if (board_has_rain_input() || g_ext_rain.wet) {
         cJSON_AddBoolToObject(sens, "rain", g_engine.sensors.rain_sensor_wet);
     } else {
         cJSON_AddNullToObject(sens, "rain");
@@ -289,6 +332,12 @@ cJSON *app_state_json(void)
         cJSON_AddNumberToObject(ls, "program", g_engine.last_skip_program);
     } else {
         cJSON_AddNullToObject(j, "last_skip");
+    }
+    cJSON *season = cJSON_AddObjectToObject(j, "season");
+    cJSON_AddBoolToObject(season, "dormant", st.dormant);
+    if (g_engine.weather.has_week) {
+        cJSON_AddNumberToObject(season, "tmax7", (int)(g_engine.weather.tmax_mean7 * 10) / 10.0);
+        cJSON_AddNumberToObject(season, "et07", (int)(g_engine.weather.et0_mean7 * 10) / 10.0);
     }
     cJSON_AddBoolToObject(j, "time_valid", now.valid);
     if (now.valid) {
@@ -338,6 +387,18 @@ cJSON *app_info_json(void)
     cJSON_AddStringToObject(j, "model", board_info()->n_outputs > 6 ? "IRR-8" : "IRR-4");
     cJSON_AddStringToObject(j, "board", board_info()->name);
     cJSON_AddNumberToObject(j, "outputs", board_info()->n_outputs);
+    cJSON_AddNumberToObject(j, "zones", g_cfg.n_zones);
+    cJSON_AddNumberToObject(j, "api", IRR_API_VERSION);
+    cJSON *lim = cJSON_AddObjectToObject(j, "limits");
+    cJSON_AddNumberToObject(lim, "zones", board_info()->n_outputs);
+    cJSON_AddNumberToObject(lim, "programs", IRR_MAX_PROGRAMS);
+    cJSON_AddNumberToObject(lim, "steps", IRR_MAX_STEPS);
+    cJSON_AddNumberToObject(lim, "starts", IRR_MAX_STARTS);
+    cJSON_AddNumberToObject(lim, "payload", IRR_API_MAX_PAYLOAD);
+    cJSON *caps = cJSON_AddObjectToObject(j, "caps");
+    cJSON_AddBoolToObject(caps, "ws", true);
+    cJSON_AddBoolToObject(caps, "tokens", true);
+    cJSON_AddBoolToObject(caps, "history", true);
     cJSON_AddStringToObject(j, "fw", d->version);
     cJSON_AddStringToObject(j, "build", d->date);
     cJSON_AddStringToObject(j, "name", g_set.device_name);
@@ -374,6 +435,7 @@ static void publisher_task(void *arg)
             http_ws_broadcast("event", e);
             mqtt_publish_event(&ev);
         }
+        mqtt_publish_config();
         app_lock();
         cJSON *st = app_state_json();
         app_unlock();
@@ -388,22 +450,29 @@ static void engine_task(void *arg)
     TickType_t last = xTaskGetTickCount();
     uint32_t n = 0;
     irr_phase_t prev_phase = IRR_PHASE_IDLE;
+    bool changed_dormancy = false;
     for (;;) {
         vTaskDelayUntil(&last, pdMS_TO_TICKS(1000));
         board_heartbeat();
         irr_now_t now;
         app_lock();
         irr_sensors_t s = g_engine.sensors;
-        s.rain_sensor_wet = board_rain_wet();
-        irr_engine_set_sensors(&g_engine, &s);
         app_now(&now);
+        s.rain_sensor_wet = board_rain_wet() || irr_ext_rain_active(&g_ext_rain, now.mono_s);
+        irr_engine_set_sensors(&g_engine, &s);
+        bool was_dormant = g_engine.dormant;
         irr_engine_tick(&g_engine, &now);
+        if (g_engine.dormant != was_dormant) {
+            s_runtime_dirty = true;
+            changed_dormancy = true;
+        }
         bool active = g_engine.phase != IRR_PHASE_IDLE;
         if (++n % 3600 == 0 || (s_runtime_dirty && !active)) {
             app_save_runtime();
             history_flush();
         }
-        bool changed = g_engine.phase != prev_phase;
+        bool changed = g_engine.phase != prev_phase || changed_dormancy;
+        changed_dormancy = false;
         prev_phase = g_engine.phase;
         app_unlock();
         if (active || changed) {
@@ -450,6 +519,7 @@ void app_main(void)
 
     irr_hooks_t hooks = { .set_output = hook_output, .on_event = hook_event, .ctx = NULL };
     irr_engine_init(&g_engine, &g_cfg, &hooks);
+    irr_engine_set_latitude(&g_engine, g_set.lat);
     load_runtime();
 
     ESP_LOGI(TAG, "Irrigation controller %s, %u zones, %u programs, provisioned=%d",
