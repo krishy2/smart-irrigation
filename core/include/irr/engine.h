@@ -1,0 +1,173 @@
+/*
+ * Irrigation engine: scheduler, run queue, cycle/soak, master valve, safety.
+ *
+ * The engine is driven by irr_engine_tick() (call at least once per second)
+ * and never touches hardware directly: outputs and events go through hooks.
+ */
+#pragma once
+
+#include "irr/model.h"
+#include "irr/weather.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    bool valid;             /* calendar fields valid (time synced) */
+    int32_t day;            /* local days since 1970-01-01 */
+    uint16_t year;
+    uint8_t month;          /* 1..12 */
+    uint8_t mday;           /* 1..31 */
+    uint8_t wday;           /* 0 = Sunday */
+    uint32_t sec_of_day;    /* local */
+    uint32_t mono_s;        /* monotonic seconds, always valid */
+} irr_now_t;
+
+/* Fill calendar fields from a local days-since-epoch value and seconds of day. */
+void irr_now_from_local(irr_now_t *now, int32_t day, uint32_t sec_of_day, uint32_t mono_s);
+void irr_civil_from_days(int32_t day, uint16_t *y, uint8_t *m, uint8_t *d, uint8_t *wday);
+int32_t irr_days_from_civil(int y, unsigned m, unsigned d);
+
+typedef enum {
+    IRR_SRC_SCHEDULE = 0,
+    IRR_SRC_MANUAL,     /* local UI / button */
+    IRR_SRC_REMOTE,     /* MQTT, Control4, cloud */
+} irr_source_t;
+
+typedef struct {
+    uint8_t zone;       /* 0 = pause */
+    uint8_t program;    /* 0 = manual zone run */
+    uint8_t source;     /* irr_source_t */
+    uint32_t seconds;
+} irr_slot_t;
+
+typedef enum {
+    IRR_EV_ZONE_START = 0,
+    IRR_EV_ZONE_STOP,
+    IRR_EV_PROGRAM_START,
+    IRR_EV_PROGRAM_END,
+    IRR_EV_SKIP,
+    IRR_EV_SAFETY_STOP,
+} irr_event_type_t;
+
+typedef struct {
+    irr_event_type_t type;
+    uint8_t zone;
+    uint8_t program;
+    irr_source_t source;
+    irr_skip_t skip;
+    uint32_t seconds;       /* ZONE_STOP: actual seconds run; PROGRAM_START: planned total */
+    uint16_t factor_pct;    /* PROGRAM_START: weather factor */
+} irr_event_t;
+
+typedef struct {
+    void (*set_output)(void *ctx, uint8_t output, bool on);
+    void (*on_event)(void *ctx, const irr_event_t *ev);
+    void *ctx;
+} irr_hooks_t;
+
+typedef enum {
+    IRR_MODE_AUTO = 0,
+    IRR_MODE_OFF,
+} irr_mode_t;
+
+typedef enum {
+    IRR_PHASE_IDLE = 0,
+    IRR_PHASE_LEAD,     /* master on, waiting before zone */
+    IRR_PHASE_RUN,
+    IRR_PHASE_PAUSE,
+} irr_phase_t;
+
+typedef struct {
+    const irr_config_t *cfg;
+    irr_hooks_t hooks;
+    irr_mode_t mode;
+    int32_t rain_delay_until;   /* skip scheduled runs while day < this */
+
+    irr_slot_t queue[IRR_MAX_SLOTS];
+    uint16_t q_head;
+    uint16_t q_len;
+
+    irr_phase_t phase;
+    irr_slot_t cur;
+    uint32_t phase_start;
+    uint32_t phase_end;
+    uint32_t run_started;
+
+    bool master_on;
+    uint32_t master_off_at;     /* 0 = no pending off */
+
+    int32_t last_trigger[IRR_MAX_PROGRAMS][IRR_MAX_STARTS];  /* day*1440+minute */
+    uint8_t running_programs[IRR_MAX_PROGRAMS];               /* ids with slots outstanding */
+    uint8_t n_running_programs;
+
+    float deficit[IRR_MAX_ZONES];   /* water balance, mm, indexed by zone id-1 */
+    int32_t bucket_day;
+    int32_t weather_day;            /* day the weather "today" values refer to */
+
+    irr_weather_t weather;
+    irr_sensors_t sensors;
+    irr_skip_t last_skip;
+    uint8_t last_skip_program;
+} irr_engine_t;
+
+typedef struct {
+    irr_mode_t mode;
+    int32_t rain_delay_until;
+    uint8_t zone;               /* running zone id, 0 = none */
+    uint8_t program;            /* program of running slot, 0 = manual */
+    irr_phase_t phase;
+    uint32_t zone_remaining;    /* s */
+    uint32_t queue_remaining;   /* s, including current */
+    bool master_on;
+} irr_status_t;
+
+void irr_engine_init(irr_engine_t *e, const irr_config_t *cfg, const irr_hooks_t *hooks);
+
+/* Call after the config changed (e.g. zones re-mapped). Stops everything. */
+void irr_engine_config_changed(irr_engine_t *e);
+
+void irr_engine_tick(irr_engine_t *e, const irr_now_t *now);
+
+int irr_engine_run_zone(irr_engine_t *e, uint8_t zone, uint32_t seconds, irr_source_t src,
+                        const irr_now_t *now);
+/* adjust=false runs base durations (manual "run as programmed"). */
+int irr_engine_run_program(irr_engine_t *e, uint8_t program, irr_source_t src, bool adjust,
+                           const irr_now_t *now);
+void irr_engine_stop_zone(irr_engine_t *e, uint8_t zone, const irr_now_t *now);
+void irr_engine_stop_all(irr_engine_t *e, const irr_now_t *now);
+/* Skip to the next slot of the queue. */
+void irr_engine_skip_current(irr_engine_t *e, const irr_now_t *now);
+
+void irr_engine_set_mode(irr_engine_t *e, irr_mode_t mode, const irr_now_t *now);
+void irr_engine_set_rain_delay(irr_engine_t *e, uint8_t days, const irr_now_t *now);
+void irr_engine_set_weather(irr_engine_t *e, const irr_weather_t *w, int32_t for_day);
+void irr_engine_set_sensors(irr_engine_t *e, const irr_sensors_t *s);
+
+void irr_engine_status(const irr_engine_t *e, const irr_now_t *now, irr_status_t *st);
+
+/* Next scheduled start within 14 days (ignores weather). Returns false if none. */
+bool irr_engine_next_run(const irr_engine_t *e, const irr_now_t *now, int32_t *day,
+                         uint16_t *minute, uint8_t *program);
+
+/* ---- Pure planning helpers (also used for UI preview) ---- */
+
+bool irr_program_runs_on(const irr_program_t *p, int32_t day, uint8_t month, uint8_t mday,
+                         uint8_t wday);
+bool irr_program_in_season(const irr_program_t *p, uint8_t month, uint8_t mday);
+int16_t irr_start_minute(const irr_start_t *s, const irr_weather_t *w);
+
+/*
+ * Build the slot list for a program: weather adjustment, cycle/soak, zone delays.
+ * deficits: per-zone water balance (may be NULL when not in water balance mode).
+ * Returns number of slots written; *factor_pct gets the applied factor.
+ */
+uint16_t irr_plan_program(const irr_config_t *cfg, const irr_program_t *p,
+                          const irr_weather_t *w, const float *deficits, uint8_t month,
+                          bool adjust, irr_slot_t *out, uint16_t max_out,
+                          uint16_t *factor_pct);
+
+#ifdef __cplusplus
+}
+#endif

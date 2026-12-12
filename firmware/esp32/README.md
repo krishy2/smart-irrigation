@@ -1,5 +1,47 @@
 # ESP32 product firmware
 
-ESP-IDF project. Board-specific pin/driver tables selected via Kconfig.
+ESP-IDF v5.4 project. The irrigation logic lives in the portable [`core/`](../../core) component; this folder adds the board drivers (HAL), Wi-Fi/AP setup, HTTP + WebSocket API, MQTT (with Home Assistant discovery), Open-Meteo weather, OLED, OTA and NVS storage.
 
-See [docs/ROADMAP.md](../../docs/ROADMAP.md) (M3).
+## Build
+
+```sh
+# 1. Web UI (optional; without it a placeholder page is embedded)
+cd webui && npm ci && npm run build && cd ..
+
+# 2. Firmware (ZoneFlow rev A, ESP32-S3, default)
+cd firmware/esp32
+idf.py set-target esp32s3 build flash monitor
+
+# Other boards: add the board defaults file
+idf.py -B build-c3 -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.c3-oled" set-target esp32c3 build
+idf.py -B build-ws -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.waveshare-8ch" set-target esp32s3 build
+```
+
+Without a local toolchain: `docker run --rm -v $PWD:/p -w /p/firmware/esp32 espressif/idf:v5.4.1 idf.py build`.
+
+Release builds add `sdkconfig.defaults.release` (secure boot v2, flash + NVS encryption). Only use it on production units: it burns eFuses.
+
+Note: the web UI is picked up at CMake configure time. After the first UI build, delete the build folder once (or run `idf.py reconfigure`).
+
+## Boards (select in `idf.py menuconfig` → Irrigation board)
+
+| Board | Target | Outputs | Status |
+|---|---|---|---|
+| ZoneFlow rev A (default) | ESP32-S3 | 8 zones + master, TCA9539, keep-alive fail-safe, PCF8563 RTC | Driver ported from ZoneFlow (Apache-2.0). Pin map taken from their design files. **Never run on hardware** (no board exists yet). |
+| Generic GPIO relays (cost-down C3 + OLED) | ESP32-C3 | configurable list of relay GPIOs, SSD1306 OLED, 1 button | Builds. Pins are placeholders until the cost-down board is drawn. |
+| Waveshare ESP32-S3-Relay-6CH | ESP32-S3 | 6 relays | Pins from the Waveshare wiki, unverified. |
+| Waveshare ESP32-S3-ETH-8DI-8RO | ESP32-S3 | 8 relays via TCA9554 | Pins/address from the wiki, unverified. |
+
+Not yet ported from ZoneFlow: per-zone current sensing, zero-cross supervision, relay weld check, TFT + encoder UI.
+
+## Behaviour
+
+- First boot / no Wi-Fi for 5 min: opens AP `Irrigation-XXXX` with a captive portal for the setup wizard. AP closes 60 s after joining Wi-Fi.
+- Button: hold 10 s = AP mode, hold 30 s = factory reset.
+- Safety: every valve has a max runtime; the ZoneFlow keep-alive drops all outputs if the firmware stops ticking for 3 s.
+- OTA via web UI, with rollback if the new image does not confirm within 60 s.
+- API: see [docs/HTTP_API.md](../../docs/HTTP_API.md) and [docs/MQTT.md](../../docs/MQTT.md).
+
+## Not available in this build
+
+mDNS and the embedded MQTT broker need components from the Espressif registry; they are deferred.

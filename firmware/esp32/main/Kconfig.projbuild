@@ -1,0 +1,72 @@
+menu "Irrigation controller"
+
+choice IRR_BOARD
+    prompt "Board"
+    default IRR_BOARD_ZONEFLOW_A
+    help
+        Hardware board. Pin maps for Waveshare boards follow the Waveshare wiki and must be
+        verified on real hardware.
+
+config IRR_BOARD_ZONEFLOW_A
+    bool "ZoneFlow rev A (TCA9539 opto-triac outputs, keep-alive fail-safe)"
+    depends on IDF_TARGET_ESP32S3
+config IRR_BOARD_GENERIC_GPIO
+    bool "Generic: relays on GPIOs"
+config IRR_BOARD_WAVESHARE_RELAY_6CH
+    bool "Waveshare ESP32-S3-Relay-6CH (GPIO relays)"
+config IRR_BOARD_WAVESHARE_8DI_8RO
+    bool "Waveshare ESP32-S3-ETH-8DI-8RO (TCA9554 relays)"
+endchoice
+
+config IRR_RELAY_GPIOS
+    string "Relay GPIOs (comma separated)"
+    depends on IRR_BOARD_GENERIC_GPIO
+    default "1,2,41,42"
+
+config IRR_RELAY_ACTIVE_HIGH
+    bool "Relays are active high"
+    depends on IRR_BOARD_GENERIC_GPIO
+    default y
+
+config IRR_TCA9554_ADDR
+    hex "TCA9554 I2C address"
+    depends on IRR_BOARD_WAVESHARE_8DI_8RO
+    default 0x20
+
+config IRR_I2C_SDA
+    int "I2C SDA GPIO (OLED, sensors), -1 = none"
+    default 8 if IRR_BOARD_ZONEFLOW_A
+    default 42 if IRR_BOARD_WAVESHARE_8DI_8RO
+    default -1
+
+config IRR_I2C_SCL
+    int "I2C SCL GPIO, -1 = none"
+    default 9 if IRR_BOARD_ZONEFLOW_A
+    default 41 if IRR_BOARD_WAVESHARE_8DI_8RO
+    default -1
+
+config IRR_RAIN_GPIO
+    int "Rain sensor input GPIO, -1 = none"
+    default 4 if IRR_BOARD_WAVESHARE_8DI_8RO || IRR_BOARD_ZONEFLOW_A
+    default -1
+
+config IRR_RAIN_ACTIVE_LOW
+    bool "Rain sensor input is active low (wet = low)"
+    default y
+
+config IRR_BUTTON_GPIO
+    int "Setup button GPIO, -1 = none"
+    default 39 if IRR_BOARD_ZONEFLOW_A
+    default 0
+
+config IRR_OLED
+    bool "SSD1306/SH1106 128x64 OLED on I2C"
+    default n if IRR_BOARD_ZONEFLOW_A
+    default y
+
+config IRR_OLED_ADDR
+    hex "OLED I2C address"
+    depends on IRR_OLED
+    default 0x3C
+
+endmenu

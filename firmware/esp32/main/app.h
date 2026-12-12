@@ -1,0 +1,145 @@
+/*
+ * Shared application state. All access to g_cfg / g_engine / g_set must hold app_lock().
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <time.h>
+
+#include "cJSON.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "irr/engine.h"
+
+#define FW_VERSION "0.1.0"
+#define MAX_TOKENS 4
+
+typedef enum { SCOPE_READ = 0, SCOPE_CONTROL = 1, SCOPE_ADMIN = 2 } scope_t;
+
+typedef struct {
+    char name[24];
+    char hash[65];      /* sha256 hex of the token */
+    uint8_t scope;
+} api_token_t;
+
+typedef struct {
+    bool provisioned;
+    char device_name[32];
+
+    char wifi_ssid[33];
+    char wifi_pass[65];
+
+    char admin_salt[17];
+    char admin_hash[65];
+
+    double lat, lon;
+    char location_name[48];
+    int32_t utc_offset_s;       /* updated from Open-Meteo when tz_auto */
+    bool tz_auto;
+    char tz_name[48];
+
+    bool weather_enabled;
+
+    bool mqtt_enabled;
+    char mqtt_uri[96];
+    char mqtt_user[32];
+    char mqtt_pass[64];
+    char mqtt_base[48];
+    bool mqtt_ha_discovery;
+
+    uint16_t manual_default_min;
+    api_token_t tokens[MAX_TOKENS];
+} app_settings_t;
+
+/* Weather as shown in the UI (3 days: yesterday, today, tomorrow). */
+typedef struct {
+    bool valid;
+    time_t fetched;             /* UTC */
+    char error[64];
+    int32_t today;              /* local day number of index 1 */
+    float et0[3], rain[3], tmin[3], tmax[3], wind[3];
+    uint8_t rain_prob[3];
+    char tz_name[48];
+} weather_info_t;
+
+typedef struct {
+    bool sta_connected;
+    bool ap_active;
+    char ip[16];
+    char ap_ssid[33];
+    char ap_pass[17];
+    int8_t rssi;
+} net_status_t;
+
+extern irr_config_t g_cfg;
+extern irr_engine_t g_engine;
+extern app_settings_t g_set;
+extern weather_info_t g_weather;
+extern net_status_t g_net;
+
+void app_lock(void);
+void app_unlock(void);
+
+/* Current local time for the engine. now->valid is false until time is synced. */
+void app_now(irr_now_t *now);
+time_t app_utc(void);
+
+/* Persistence (call with lock held). */
+void app_save_config(void);
+void app_save_settings(void);
+void app_save_runtime(void);    /* mode, rain delay, water balance */
+void app_load_all(void);
+
+/* Signal that state changed: wakes WebSocket and MQTT publishers. */
+void app_notify(void);
+
+/* Engine event hook target (history + publishers). */
+void app_on_event(const irr_event_t *ev);
+
+/* JSON snapshots (call with lock held). Caller frees. */
+cJSON *app_state_json(void);
+cJSON *app_weather_json(void);
+cJSON *app_info_json(void);
+
+/* settings.c */
+void settings_defaults(app_settings_t *s);
+cJSON *settings_to_json(const app_settings_t *s, bool include_secrets);
+void settings_from_json(const cJSON *j, app_settings_t *s);
+void settings_hash_password(const char *salt, const char *pw, char out[65]);
+void settings_set_password(app_settings_t *s, const char *pw);
+bool settings_check_password(const app_settings_t *s, const char *pw);
+void sha256_hex(const char *in, char out[65]);
+void random_hex(char *out, size_t n_chars);
+
+/* history.c */
+typedef struct {
+    uint32_t ts;        /* UTC */
+    uint8_t type;       /* irr_event_type_t */
+    uint8_t zone;
+    uint8_t program;
+    uint8_t source;
+    uint8_t skip;
+    uint16_t factor;
+    uint32_t seconds;
+} history_entry_t;
+void history_init(void);
+void history_add(const irr_event_t *ev, uint32_t ts);
+cJSON *history_json(uint32_t from, uint32_t to, int limit);
+void history_flush(void);
+
+/* modules */
+void board_start(void);
+void net_start(void);
+void net_force_ap(void);
+cJSON *net_scan_json(void);
+void http_start(void);
+void http_ws_broadcast(const char *topic, cJSON *data);  /* takes ownership of data */
+void mqtt_start(void);
+void mqtt_restart(void);
+void mqtt_publish_event(const irr_event_t *ev);
+void mqtt_publish_state(void);
+void weather_start(void);
+void weather_refresh_now(void);
+void display_start(void);
+void factory_reset(void);

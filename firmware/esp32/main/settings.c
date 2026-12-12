@@ -1,0 +1,170 @@
+#include <stdio.h>
+#include <string.h>
+
+#include "app.h"
+#include "esp_mac.h"
+#include "esp_random.h"
+#include "mbedtls/sha256.h"
+
+void sha256_hex(const char *in, char out[65])
+{
+    uint8_t h[32];
+    mbedtls_sha256((const unsigned char *)in, strlen(in), h, 0);
+    for (int i = 0; i < 32; i++) {
+        sprintf(out + i * 2, "%02x", h[i]);
+    }
+    out[64] = 0;
+}
+
+void random_hex(char *out, size_t n_chars)
+{
+    static const char hex[] = "0123456789abcdef";
+    for (size_t i = 0; i < n_chars; i++) {
+        out[i] = hex[esp_random() & 15];
+    }
+    out[n_chars] = 0;
+}
+
+void settings_hash_password(const char *salt, const char *pw, char out[65])
+{
+    /* Salted SHA-256 iterated; adequate for a device login with rate limiting. */
+    char buf[160];
+    snprintf(buf, sizeof(buf), "%s:%s", salt, pw);
+    sha256_hex(buf, out);
+    for (int i = 0; i < 1000; i++) {
+        snprintf(buf, sizeof(buf), "%s:%s", salt, out);
+        sha256_hex(buf, out);
+    }
+}
+
+void settings_set_password(app_settings_t *s, const char *pw)
+{
+    random_hex(s->admin_salt, 16);
+    settings_hash_password(s->admin_salt, pw, s->admin_hash);
+}
+
+bool settings_check_password(const app_settings_t *s, const char *pw)
+{
+    if (!s->admin_hash[0]) {
+        return false;
+    }
+    char h[65];
+    settings_hash_password(s->admin_salt, pw, h);
+    /* constant-time compare */
+    uint8_t diff = 0;
+    for (int i = 0; i < 64; i++) {
+        diff |= (uint8_t)(h[i] ^ s->admin_hash[i]);
+    }
+    return diff == 0;
+}
+
+void settings_defaults(app_settings_t *s)
+{
+    memset(s, 0, sizeof(*s));
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    snprintf(s->device_name, sizeof(s->device_name), "Irrigation %02X%02X", mac[4], mac[5]);
+    s->tz_auto = true;
+    s->weather_enabled = true;
+    s->mqtt_ha_discovery = true;
+    snprintf(s->mqtt_base, sizeof(s->mqtt_base), "irrig/%02x%02x%02x", mac[3], mac[4], mac[5]);
+    s->manual_default_min = 10;
+}
+
+#define S(k, f) cJSON_AddStringToObject(j, k, s->f)
+#define B(k, f) cJSON_AddBoolToObject(j, k, s->f)
+#define N(k, f) cJSON_AddNumberToObject(j, k, s->f)
+
+cJSON *settings_to_json(const app_settings_t *s, bool secrets)
+{
+    cJSON *j = cJSON_CreateObject();
+    B("provisioned", provisioned);
+    S("device_name", device_name);
+    S("wifi_ssid", wifi_ssid);
+    N("lat", lat);
+    N("lon", lon);
+    S("location_name", location_name);
+    N("utc_offset", utc_offset_s);
+    B("tz_auto", tz_auto);
+    S("tz_name", tz_name);
+    B("weather_enabled", weather_enabled);
+    B("mqtt_enabled", mqtt_enabled);
+    S("mqtt_uri", mqtt_uri);
+    S("mqtt_user", mqtt_user);
+    S("mqtt_base", mqtt_base);
+    B("mqtt_ha_discovery", mqtt_ha_discovery);
+    N("manual_default_min", manual_default_min);
+    cJSON *t = cJSON_AddArrayToObject(j, "tokens");
+    for (int i = 0; i < MAX_TOKENS; i++) {
+        if (!s->tokens[i].name[0]) continue;
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddNumberToObject(x, "id", i);
+        cJSON_AddStringToObject(x, "name", s->tokens[i].name);
+        cJSON_AddNumberToObject(x, "scope", s->tokens[i].scope);
+        if (secrets) cJSON_AddStringToObject(x, "hash", s->tokens[i].hash);
+        cJSON_AddItemToArray(t, x);
+    }
+    if (secrets) {
+        S("wifi_pass", wifi_pass);
+        S("admin_salt", admin_salt);
+        S("admin_hash", admin_hash);
+        S("mqtt_pass", mqtt_pass);
+    } else {
+        cJSON_AddBoolToObject(j, "mqtt_pass_set", s->mqtt_pass[0] != 0);
+    }
+    return j;
+}
+
+static void gs(const cJSON *j, const char *k, char *dst, size_t n)
+{
+    const cJSON *x = cJSON_GetObjectItemCaseSensitive(j, k);
+    if (cJSON_IsString(x)) snprintf(dst, n, "%s", x->valuestring);
+}
+static void gb(const cJSON *j, const char *k, bool *dst)
+{
+    const cJSON *x = cJSON_GetObjectItemCaseSensitive(j, k);
+    if (cJSON_IsBool(x)) *dst = cJSON_IsTrue(x);
+}
+static bool gn(const cJSON *j, const char *k, double *dst)
+{
+    const cJSON *x = cJSON_GetObjectItemCaseSensitive(j, k);
+    if (cJSON_IsNumber(x)) { *dst = x->valuedouble; return true; }
+    return false;
+}
+
+void settings_from_json(const cJSON *j, app_settings_t *s)
+{
+    double d;
+    gb(j, "provisioned", &s->provisioned);
+    gs(j, "device_name", s->device_name, sizeof(s->device_name));
+    gs(j, "wifi_ssid", s->wifi_ssid, sizeof(s->wifi_ssid));
+    gs(j, "wifi_pass", s->wifi_pass, sizeof(s->wifi_pass));
+    gs(j, "admin_salt", s->admin_salt, sizeof(s->admin_salt));
+    gs(j, "admin_hash", s->admin_hash, sizeof(s->admin_hash));
+    if (gn(j, "lat", &d) && d >= -90 && d <= 90) s->lat = d;
+    if (gn(j, "lon", &d) && d >= -180 && d <= 180) s->lon = d;
+    gs(j, "location_name", s->location_name, sizeof(s->location_name));
+    if (gn(j, "utc_offset", &d) && d >= -14 * 3600 && d <= 14 * 3600) s->utc_offset_s = (int32_t)d;
+    gb(j, "tz_auto", &s->tz_auto);
+    gs(j, "tz_name", s->tz_name, sizeof(s->tz_name));
+    gb(j, "weather_enabled", &s->weather_enabled);
+    gb(j, "mqtt_enabled", &s->mqtt_enabled);
+    gs(j, "mqtt_uri", s->mqtt_uri, sizeof(s->mqtt_uri));
+    gs(j, "mqtt_user", s->mqtt_user, sizeof(s->mqtt_user));
+    gs(j, "mqtt_pass", s->mqtt_pass, sizeof(s->mqtt_pass));
+    gs(j, "mqtt_base", s->mqtt_base, sizeof(s->mqtt_base));
+    gb(j, "mqtt_ha_discovery", &s->mqtt_ha_discovery);
+    if (gn(j, "manual_default_min", &d) && d >= 1 && d <= 240) s->manual_default_min = (uint16_t)d;
+    const cJSON *t = cJSON_GetObjectItemCaseSensitive(j, "tokens");
+    if (cJSON_IsArray(t)) {
+        const cJSON *x;
+        cJSON_ArrayForEach(x, t) {
+            double id;
+            if (!gn(x, "id", &id) || id < 0 || id >= MAX_TOKENS) continue;
+            api_token_t *tk = &s->tokens[(int)id];
+            gs(x, "name", tk->name, sizeof(tk->name));
+            gs(x, "hash", tk->hash, sizeof(tk->hash));
+            if (gn(x, "scope", &d)) tk->scope = (uint8_t)d;
+        }
+    }
+}

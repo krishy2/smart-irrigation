@@ -1,5 +1,13 @@
 # Core engine
 
-Portable C library: data model, scheduler, cycle/soak, skip rules, ET₀ water balance. No platform dependencies; unit-tested on PC.
+Portable C99 irrigation engine: data model, scheduler, cycle/soak, master valve, weather
+adjustment (percent and FAO-56 water balance), skip rules, JSON (de)serialisation.
+No platform dependencies; the ESP32 firmware links it as an ESP-IDF component.
 
-See [docs/ROADMAP.md](../docs/ROADMAP.md) (M1).
+## Host tests
+
+```sh
+cmake -S core -B build/core && cmake --build build/core && ctest --test-dir build/core --output-on-failure
+```
+
+Built with AddressSanitizer and UBSan.

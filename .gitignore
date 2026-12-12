@@ -11,3 +11,5 @@ dist/
 .vscode/
 .idea/
 .DS_Store
+webui/dist-demo/
+firmware/esp32/build-*/
