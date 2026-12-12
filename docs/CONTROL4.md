@@ -1,5 +1,7 @@
 # Control4 driver
 
+> **Status (2026-12-12):** implemented in [`control4/`](../control4/README.md) as `cp_mqtt_irrigation.c4z`. It does not carry its own MQTT client: it uses the **MQTT Broker** driver (`cp_mqtt_broker.c4z`) from [krishy2/control4-mqtt](https://github.com/krishy2/control4-mqtt), which has a built-in broker on the controller (port 3883) or connects to an external one. Mode "Smart Irrigation device" parametrizes the device per [MQTT.md](MQTT.md); mode "Tasmota relays" drives a stock-Tasmota board. Once tested, the driver moves into control4-mqtt. The sections below are the original design notes.
+
 Optional integration for the ESP32 controller. DriverWorks (Lua) driver, packaged as `.c4z`. Transport: **MQTT only**, per Chris's decision. There is no HTTP or WebSocket fallback. (The Tasmota Sonoff has its own separate driver track.)
 
 ## Transport
