@@ -12,4 +12,5 @@ dist/
 .idea/
 .DS_Store
 webui/dist-demo/
+webui/dist-sim/
 firmware/esp32/build-*/

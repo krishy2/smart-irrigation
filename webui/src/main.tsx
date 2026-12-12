@@ -83,3 +83,4 @@ function App() {
 }
 
 render(<App />, document.getElementById('app')!);
+if (__SIM__) import('./sim');

@@ -13,3 +13,12 @@ npm run screenshots               # regenerates ../docs/screenshots (needs Chrom
 Pages: dashboard, zones, programs + sequence editor (start times, day modes, seasonal %, cycle/soak preview), history, settings, setup wizard, login.
 
 Mock data lives in `src/mock.ts` and is only bundled in dev/demo builds.
+
+## Simulator
+
+`npm run sim` (dev server) or `npm run build:sim` (one file in `dist-sim/`) runs the real UI against
+`src/mock.ts`, a simulated controller in the browser: simulated clock, scheduled starts with skip rules,
+cycle/soak run queue, rain delay, winter shutdown, manual runs and history. A floating panel
+(`src/sim.ts`) switches between the ESP32 8-zone and Sonoff 4CH R2 hardware, scenarios (watering, idle,
+rain forecast, winter shutdown, first-time setup, password login), clock speed and the rain sensor.
+Neither file is in the firmware build.
