@@ -1,11 +1,11 @@
 # HTTP / WebSocket API (draft)
 
-Base: `http://<device>/api`. JSON. Used by the SPA, the Control4 driver and (through MQTT RPC) the cloud UI.
+Base: `http://<device>/api`. JSON. Used by the device web UI (also when shown in the Control4 WebView) and, through MQTT RPC, the cloud UI. Integrations such as the Control4 driver use [MQTT](MQTT.md), not this API.
 
 ## Auth
 
 - `POST /api/login` `{user, password}` → session cookie (HttpOnly, SameSite=Strict).
-- API tokens for integrations (Control4, scripts): `Authorization: Bearer <token>`, created in Settings → Integrations, scoped `read` / `control` / `admin`.
+- API tokens (Control4 WebView login, scripts): `Authorization: Bearer <token>`, created in Settings → Integrations, scoped `read` / `control` / `admin`.
 - Setup endpoints are open only while the device is unprovisioned (see [SECURITY.md](SECURITY.md)).
 
 ## Endpoints

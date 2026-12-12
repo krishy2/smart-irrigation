@@ -10,7 +10,7 @@ ESP32 standalone product first; integrations (Home Assistant, Control4, cloud) c
 | M3 | ESP32 standalone firmware | `firmware/esp32/`: core engine, Wi-Fi/AP setup, NVS, API, WebSocket, local MQTT + HA discovery, OLED, OTA (local) | Running Chris's zones for 2 weeks without manual intervention |
 | M4 | Web UI | `webui/`: setup wizard, dashboard, manual, zones, sequence editor, history, settings | Full setup and editing from a phone without other tools |
 | M5 | Weather and sensors | Open-Meteo on ESP32, skip rules, rain sensor, BME280, flow meter alarms | Season simulation and live runs agree |
-| M6 | Control4 driver (optional integration) | `control4/`: MQTT transport (embedded broker), HTTP fallback, commands/events/variables, zone proxies, WebView | Tested on Chris's Control4 system |
+| M6 | Control4 driver (optional integration) | `control4/`: MQTT transport (embedded broker), commands/events/variables, zone proxies, WebView | Tested on Chris's Control4 system |
 | M7 | Cloud relay | `cloud/`: broker, backend, claim flow, hosted UI, OTA manifest | Remote control from mobile data; OTA rolled out to 2 devices |
 | M8 | Productisation | Secure boot + flash encryption, factory provisioning script, labels, 8-zone variant, soil moisture, docs for installers, CE/RED (ESP32 module is pre-certified, end product still needs a declaration) | First client installation |
 
