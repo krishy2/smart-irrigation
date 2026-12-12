@@ -13,6 +13,8 @@ cmake_minimum_required(VERSION 3.16)
 project(irr_core C)
 set(CMAKE_C_STANDARD 99)
 
+# cJSON 1.7.18 declares cmake_minimum_required(3.0), rejected by CMake >= 4
+set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 include(FetchContent)
 FetchContent_Declare(cjson
     GIT_REPOSITORY https://github.com/DaveGamble/cJSON.git
