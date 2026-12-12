@@ -67,9 +67,9 @@ Each product has its own topic root. Device ids are globally unique serials assi
 | Product | Root | Device auth | Device id example |
 |---|---|---|---|
 | `lg-ac` | `lg/<id>/…` | username = id, password from the factory partition (PBKDF2 in DB) | `lg7k2m9q4x` |
-| `evapo` | `irrig/<id>/…` | X.509 client cert, CN = id | `ir3h8w2c6n` |
+| `evapo` | `evapo/<id>/…` | X.509 client cert, CN = id | `ev3h8w2c6n` |
 
-Topic contracts stay in each product repo (`evapo` is `krishy2/evapo`, formerly `smart-irrigation`; its topic root stays `irrig/`): `LG-remote/docs/mqtt-topics.md` and
+Topic contracts stay in each product repo (`evapo` is `krishy2/evapo`, formerly `smart-irrigation`): `LG-remote/docs/mqtt-topics.md` and
 `evapo/docs/MQTT.md`. The backend only needs the per-direction rules below.
 
 ### ACL rules (per device id)
@@ -78,12 +78,12 @@ Topic contracts stay in each product repo (`evapo` is `krishy2/evapo`, formerly 
 |---|---|---|
 | LG device | `lg/<id>/+/+/command`, `lg/<id>/+/+/+/command`, `lg/<id>/sys/#` | `lg/<id>/status`, `lg/<id>/+/+/state`, `lg/<id>/+/+/+/state`, `lg/<id>/claim/offer` |
 | LG user (owner/guest) | `lg/<id>/#` | `lg/<id>/+/+/command`, `lg/<id>/+/+/+/command` |
-| Evapo device | `irrig/<id>/cmd/#`, `irrig/<id>/rpc/req`, `irrig/<id>/sys/#` | `irrig/<id>/status`, `info`, `state/#`, `config/#`, `event/#`, `irrig/<id>/rpc/res/+/#`, `irrig/<id>/claim/offer` |
-| Evapo user | `irrig/<id>/status`, `info`, `state/#`, `config/#`, `event/#`, `irrig/<id>/rpc/res/<user id>/#` | `irrig/<id>/cmd/#`, `irrig/<id>/rpc/req` |
+| Evapo device | `evapo/<id>/cmd/#`, `evapo/<id>/rpc/req`, `evapo/<id>/sys/#` | `evapo/<id>/status`, `info`, `state/#`, `config/#`, `event/#`, `evapo/<id>/rpc/res/+/#`, `evapo/<id>/claim/offer` |
+| Evapo user | `evapo/<id>/status`, `info`, `state/#`, `config/#`, `event/#`, `evapo/<id>/rpc/res/<user id>/#` | `evapo/<id>/cmd/#`, `evapo/<id>/rpc/req` |
 | API service account | `+/+/claim/offer`, `+/+/status` | `+/+/sys/#` |
 
 - `sys/#` carries backend → device messages: claim result, OTA available, unclaim.
-- Evapo RPC responses go to `irrig/<id>/rpc/res/<user id>/<session>`, so users of the same device cannot read
+- Evapo RPC responses go to `evapo/<id>/rpc/res/<user id>/<session>`, so users of the same device cannot read
   each other's replies. The request carries `"reply":"<user id>/<session>"`; the device publishes there.
   (This replaces `rpc/res/<client>` in `evapo/docs/MQTT.md` once implemented.)
 - Guests (role `guest`) get the same rights as owners but cannot share, unclaim or change cloud settings via the API.
@@ -93,7 +93,7 @@ Topic contracts stay in each product repo (`evapo` is `krishy2/evapo`, formerly 
 ## 4. Data model (PostgreSQL)
 
 ```sql
-product        (id text PK, topic_root text UNIQUE, device_auth text)   -- 'lg-ac'/'lg'/'password', 'evapo'/'irrig'/'mtls'
+product        (id text PK, topic_root text UNIQUE, device_auth text)   -- 'lg-ac'/'lg'/'password', 'evapo'/'evapo'/'mtls'
 app_user       (id uuid PK, email citext UNIQUE, password_hash text,    -- Argon2id
                 is_active bool, email_verified_at, created_at)
 refresh_token  (id uuid PK, user_id, token_hash, device_name, expires_at, revoked_at)
@@ -135,10 +135,10 @@ The broker connects with a read-only role (`mqtt_auth`) that can only `SELECT` f
 **Evapo (code on the OLED / web UI)**
 1. The user taps *Connect to cloud* on the device's local web UI (or holds the button). The device generates a random
    8-character code (alphabet without 0/O/1/I, 40 bits), shows it on the OLED and in the web UI, and publishes
-   `irrig/<id>/claim/offer {"hash":"<sha256(code)>","exp":<unix>}` (valid 10 min).
+   `evapo/<id>/claim/offer {"hash":"<sha256(code)>","exp":<unix>}` (valid 10 min).
 2. The API service account stores it in `claim_offer`.
 3. The user enters the code in the app or web page: `POST /api/v1/devices/claim {code}`. The API finds the matching
-   unexpired offer, adds `user_device(owner)`, deletes the offer and publishes `irrig/<id>/sys/claim {"result":"ok"}`.
+   unexpired offer, adds `user_device(owner)`, deletes the offer and publishes `evapo/<id>/sys/claim {"result":"ok"}`.
    The device shows *Connected to <email>* (masked).
 4. Claim attempts are rate limited per user and per IP (5 per 10 min).
 
