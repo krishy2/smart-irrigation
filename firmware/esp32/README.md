@@ -1,6 +1,6 @@
 # ESP32 product firmware
 
-ESP-IDF v5.4 project. The irrigation logic lives in the portable [`core/`](../../core) component; this folder adds the board drivers (HAL), Wi-Fi/AP setup, HTTP + WebSocket API, MQTT (with Home Assistant discovery), Open-Meteo weather, OLED, OTA and NVS storage.
+ESP-IDF v5.4 project. The irrigation logic lives in the portable [`core/`](../../core) component; this folder adds the board drivers (HAL), Wi-Fi/AP setup, HTTP + WebSocket API for the built-in web UI only, MQTT for all integrations (Control4, Home Assistant discovery), Open-Meteo weather, OLED, OTA and NVS storage.
 
 ## Build
 

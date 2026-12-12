@@ -25,7 +25,7 @@ Control4 tablets can do the setup too: same wizard, opened in the WebView or a b
 ## 3. Local access control
 
 - Admin password required for config changes; `viewer` role optional.
-- Integration tokens (Control4, scripts) with scopes; revocable.
+- API tokens (Control4 WebView login, scripts) with scopes; revocable.
 - Login rate limiting, session timeout.
 - LAN traffic is HTTP by default. HTTPS with a self-signed certificate is offered as an option, but browsers warn on it, so it is not the default. Credentials are never sent in URLs except the Control4 kiosk token (scope `control`, revocable).
 - Local MQTT: username/password; TLS optional if the broker supports it.

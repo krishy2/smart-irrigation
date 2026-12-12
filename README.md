@@ -14,7 +14,7 @@ Status: design phase. No firmware yet.
 | [Scheduling](docs/SCHEDULING.md) | Data model, sequence editor, ET₀ water balance, skip rules |
 | [MQTT](docs/MQTT.md) | Topics, payloads, Home Assistant discovery |
 | [HTTP API](docs/HTTP_API.md) | REST + WebSocket |
-| [Control4](docs/CONTROL4.md) | DriverWorks driver over MQTT, HTTP fallback, WebView |
+| [Control4](docs/CONTROL4.md) | DriverWorks driver over MQTT, WebView for the editor |
 | [Remote access](docs/REMOTE_ACCESS.md) | Cloud relay vs VPN, recommendation |
 | [Security](docs/SECURITY.md) | Factory provisioning, setup/AP mode, secure boot, OTA |
 | [ESP8285 assessment](docs/ESP8285_ASSESSMENT.md) | Why the ESP8285/Sonoff cannot be the product |

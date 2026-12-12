@@ -164,7 +164,7 @@ export function SettingsPage() {
 
       {newToken && (
         <Modal title="Integration token" onClose={() => setNewToken(null)} actions={<button class="btn primary" onClick={() => setNewToken(null)}>Done</button>}>
-          <p>Copy it now; it is not shown again. For Control4, paste it into the driver properties.</p>
+          <p>Copy it now; it is not shown again. For the Control4 WebView, add it to the WebView URL.</p>
           <input type="text" readOnly value={newToken} onFocus={(e) => (e.target as HTMLInputElement).select()} />
         </Modal>
       )}

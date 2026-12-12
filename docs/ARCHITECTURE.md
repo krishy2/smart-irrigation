@@ -21,7 +21,7 @@ A weather-aware irrigation controller sold to clients in 4-zone and 8-zone varia
 |---|---|---|---|
 | **ESP32 controller** (4 / 8 zones) | The product | Custom, ESP-IDF (C) | Board TBD. Tasmota rejected: GPL licence conflicts with closed product firmware. |
 | **Web UI** | Local and remote UI | Preact + Vite SPA, gzipped into firmware | One codebase for device, cloud and Control4 WebView. |
-| **Control4 driver** | C4 integration | DriverWorks (Lua) `.c4z` | MQTT transport (HTTP fallback), native controls plus WebView for the editor. |
+| **Control4 driver** | C4 integration | DriverWorks (Lua) `.c4z` | MQTT transport only, native controls plus WebView for the editor. |
 | **Cloud relay** | Remote access, fleet OTA | MQTT broker + small backend | Optional per client. |
 
 The irrigation logic lives in a **portable C library** (`core/`) with no ESP-IDF dependency, so it is unit-tested and simulated on a PC before it touches hardware.
@@ -46,7 +46,7 @@ Chris's Sonoff 4CH R2 (ESP8285, 1 MB) stays on stock Tasmota as a plain relay bo
                 │      OLED + buttons, BME280 (opt), soil moisture (opt)           │
                 │ Platform: Wi-Fi/AP provisioning, NVS config, LittleFS logs, OTA  │
                 └───────────────────────────────────────────────────────────────────┘
- Control4 controller ── DriverWorks driver ── MQTT (fallback HTTP/WS) ──► device
+ Control4 controller ── DriverWorks driver ── MQTT ──► device
 ```
 
 ## 4. Firmware (ESP32, ESP-IDF)
@@ -107,8 +107,8 @@ Summary: programs are sequences of zone steps with start times, day rules, cycle
 
 ## 6. Interfaces
 
-- **HTTP/WebSocket API**: [HTTP_API.md](HTTP_API.md). The SPA, Control4 driver and cloud all use the same API.
-- **MQTT**: [MQTT.md](MQTT.md). Includes Home Assistant discovery.
+- **HTTP/WebSocket API**: [HTTP_API.md](HTTP_API.md). Used by the device web UI (setup, editor, WebView).
+- **MQTT**: [MQTT.md](MQTT.md). The only transport for integrations (Control4, Home Assistant, others). Includes Home Assistant discovery.
 - **Control4** (optional): [CONTROL4.md](CONTROL4.md).
 - **Home Assistant** (optional): MQTT discovery, see [MQTT.md](MQTT.md).
 
