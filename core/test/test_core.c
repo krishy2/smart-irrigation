@@ -1,0 +1,433 @@
+/* Host unit tests for the irrigation core. */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "irr/engine.h"
+#include "irr/json.h"
+
+static int failures, checks;
+
+#define CHECK(c)                                                                 \
+    do {                                                                         \
+        checks++;                                                                \
+        if (!(c)) {                                                              \
+            failures++;                                                          \
+            printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c);                  \
+        }                                                                        \
+    } while (0)
+#define CHECK_EQ(a, b)                                                           \
+    do {                                                                         \
+        checks++;                                                                \
+        long _a = (long)(a), _b = (long)(b);                                     \
+        if (_a != _b) {                                                          \
+            failures++;                                                          \
+            printf("FAIL %s:%d: %s == %ld, expected %ld\n", __FILE__, __LINE__, #a, _a, _b); \
+        }                                                                        \
+    } while (0)
+
+/* ---------------------------------------------------------------- fixtures */
+
+static bool outputs[16];
+static irr_event_t events[256];
+static int n_events;
+
+static void set_output(void *ctx, uint8_t o, bool on) { (void)ctx; outputs[o] = on; }
+static void on_event(void *ctx, const irr_event_t *e) { (void)ctx; if (n_events < 256) events[n_events++] = *e; }
+
+static const irr_hooks_t HOOKS = { set_output, on_event, NULL };
+
+static void reset_io(void)
+{
+    memset(outputs, 0, sizeof(outputs));
+    n_events = 0;
+}
+
+static int count_events(irr_event_type_t t)
+{
+    int n = 0;
+    for (int i = 0; i < n_events; i++) n += events[i].type == t;
+    return n;
+}
+
+static irr_now_t at(int32_t day, int h, int m, int s, uint32_t mono)
+{
+    irr_now_t n;
+    irr_now_from_local(&n, day, (uint32_t)(h * 3600 + m * 60 + s), mono);
+    return n;
+}
+
+/* Advance from `now` for `secs` seconds, ticking every second. */
+static void run_for(irr_engine_t *e, irr_now_t *now, uint32_t secs)
+{
+    for (uint32_t i = 0; i < secs; i++) {
+        now->mono_s++;
+        now->sec_of_day++;
+        if (now->sec_of_day >= 86400) {
+            irr_now_from_local(now, now->day + 1, 0, now->mono_s);
+        }
+        irr_engine_tick(e, now);
+    }
+}
+
+/* ---------------------------------------------------------------- tests */
+
+static void test_calendar(void)
+{
+    CHECK_EQ(irr_days_from_civil(1970, 1, 1), 0);
+    int32_t d = irr_days_from_civil(2026, 12, 12);
+    uint16_t y; uint8_t m, md, wd;
+    irr_civil_from_days(d, &y, &m, &md, &wd);
+    CHECK_EQ(y, 2026); CHECK_EQ(m, 12); CHECK_EQ(md, 12);
+    CHECK_EQ(wd, 6);   /* Saturday */
+    irr_civil_from_days(irr_days_from_civil(2028, 2, 29), &y, &m, &md, &wd);
+    CHECK_EQ(m, 2); CHECK_EQ(md, 29);
+}
+
+static void test_days(void)
+{
+    irr_program_t p;
+    irr_program_defaults(&p, 1);
+    p.n_steps = 1;
+    p.steps[0].zone = 1; p.steps[0].duration_s = 60;
+
+    p.days.weekday_mask = (1 << 1) | (1 << 3);   /* Mon, Wed */
+    CHECK(irr_program_runs_on(&p, 0, 1, 5, 1));
+    CHECK(!irr_program_runs_on(&p, 0, 1, 6, 2));
+
+    p.days.mode = IRR_DAYS_INTERVAL;
+    p.days.interval = 3;
+    p.days.anchor_day = 100;
+    CHECK(irr_program_runs_on(&p, 100, 1, 1, 0));
+    CHECK(irr_program_runs_on(&p, 103, 1, 1, 0));
+    CHECK(!irr_program_runs_on(&p, 104, 1, 1, 0));
+    CHECK(irr_program_runs_on(&p, 97, 1, 1, 0));
+
+    p.days.mode = IRR_DAYS_ODD;
+    CHECK(irr_program_runs_on(&p, 0, 1, 1, 0));
+    CHECK(!irr_program_runs_on(&p, 0, 1, 31, 0));
+    CHECK(!irr_program_runs_on(&p, 0, 1, 2, 0));
+    p.days.mode = IRR_DAYS_EVEN;
+    CHECK(irr_program_runs_on(&p, 0, 1, 2, 0));
+
+    p.season_from = 1101; p.season_to = 315;   /* wraps */
+    CHECK(irr_program_in_season(&p, 12, 1));
+    CHECK(irr_program_in_season(&p, 3, 15));
+    CHECK(!irr_program_in_season(&p, 6, 1));
+
+    irr_start_t s = { IRR_START_SUNRISE, -30 };
+    irr_weather_t w = { .valid = true, .sunrise_min = 6 * 60 + 10 };
+    CHECK_EQ(irr_start_minute(&s, &w), 5 * 60 + 40);
+}
+
+static void setup_cfg(irr_config_t *c)
+{
+    irr_config_defaults(c, 4);
+    c->n_programs = 1;
+    irr_program_t *p = &c->programs[0];
+    irr_program_defaults(p, 1);
+    p->starts[0].minute = 6 * 60;
+    p->adjust = IRR_ADJUST_OFF;
+    p->zone_delay_s = 0;
+    p->n_steps = 2;
+    p->steps[0] = (irr_step_t){ .zone = 1, .duration_s = 1200 };
+    p->steps[1] = (irr_step_t){ .zone = 2, .duration_s = 1200 };
+}
+
+static void test_cycle_soak(void)
+{
+    irr_config_t c;
+    setup_cfg(&c);       /* lawn: max_cycle 600, soak 1200 */
+    irr_slot_t s[IRR_MAX_SLOTS];
+    uint16_t f;
+    uint16_t n = irr_plan_program(&c, &c.programs[0], NULL, NULL, 6, true, s, IRR_MAX_SLOTS, &f);
+    CHECK_EQ(n, 5);
+    CHECK_EQ(s[0].zone, 1); CHECK_EQ(s[0].seconds, 600);
+    CHECK_EQ(s[1].zone, 2); CHECK_EQ(s[1].seconds, 600);
+    CHECK_EQ(s[2].zone, 0); CHECK_EQ(s[2].seconds, 600);
+    CHECK_EQ(s[3].zone, 1); CHECK_EQ(s[3].seconds, 600);
+    CHECK_EQ(s[4].zone, 2); CHECK_EQ(s[4].seconds, 600);
+    CHECK_EQ(f, 100);
+
+    /* uneven split: 1500 s with 600 max -> 3 cycles 500 */
+    c.programs[0].n_steps = 1;
+    c.programs[0].steps[0].duration_s = 1500;
+    n = irr_plan_program(&c, &c.programs[0], NULL, NULL, 6, true, s, IRR_MAX_SLOTS, &f);
+    CHECK_EQ(n, 5);
+    CHECK_EQ(s[0].seconds, 500); CHECK_EQ(s[1].zone, 0); CHECK_EQ(s[1].seconds, 1200);
+
+    /* zone delay between zones, none at the end */
+    irr_config_t d;
+    setup_cfg(&d);
+    d.zones[0].max_cycle_s = d.zones[1].max_cycle_s = 0;
+    d.programs[0].zone_delay_s = 10;
+    n = irr_plan_program(&d, &d.programs[0], NULL, NULL, 6, true, s, IRR_MAX_SLOTS, &f);
+    CHECK_EQ(n, 3);
+    CHECK_EQ(s[1].zone, 0); CHECK_EQ(s[1].seconds, 10);
+}
+
+static void test_adjust(void)
+{
+    irr_config_t c;
+    setup_cfg(&c);
+    c.programs[0].adjust = IRR_ADJUST_PERCENT;
+    irr_weather_t w = { .valid = true, .et0_today = 3.0f };
+    CHECK(fabsf(irr_percent_factor(&c, &w) - 0.5f) < 0.001f);
+
+    irr_slot_t s[IRR_MAX_SLOTS];
+    uint16_t f;
+    uint16_t n = irr_plan_program(&c, &c.programs[0], &w, NULL, 6, true, s, IRR_MAX_SLOTS, &f);
+    CHECK_EQ(f, 50);
+    CHECK_EQ(n, 2);
+    CHECK_EQ(s[0].seconds, 600);
+
+    /* monthly adjust stacks */
+    c.programs[0].monthly_pct[5] = 50;
+    irr_plan_program(&c, &c.programs[0], &w, NULL, 6, true, s, IRR_MAX_SLOTS, &f);
+    CHECK_EQ(f, 25);
+
+    /* expected rain reduces demand */
+    w.rain_next24 = 5; w.rain_prob = 100;   /* effective 4 mm */
+    CHECK(irr_percent_factor(&c, &w) == 0.0f);
+
+    /* clamp */
+    w.rain_next24 = 0; w.et0_today = 20;
+    CHECK(fabsf(irr_percent_factor(&c, &w) - 2.0f) < 0.001f);
+
+    /* water balance */
+    irr_zone_t *z = &c.zones[0];   /* lawn taw 25, mad .5, 35 mm/h * .7 */
+    CHECK_EQ(irr_bucket_runtime(z, 10, 0), 0);
+    CHECK_EQ(irr_bucket_runtime(z, 20, 0), 2939);
+    CHECK_EQ(irr_bucket_runtime(z, 20, 1800), 1800);
+    float d = irr_bucket_daily(z, 10, 5, 0);   /* +4 */
+    CHECK(fabsf(d - 14) < 0.01f);
+    d = irr_bucket_daily(z, d, 5, 10);          /* +4 -8 */
+    CHECK(fabsf(d - 10) < 0.01f);
+    d = irr_bucket_watered(z, 20, 3600);
+    CHECK(d == 0);
+
+    c.programs[0].adjust = IRR_ADJUST_WATER_BALANCE;
+    float def[IRR_MAX_ZONES] = { 20, 5 };
+    n = irr_plan_program(&c, &c.programs[0], &w, def, 6, true, s, IRR_MAX_SLOTS, &f);
+    /* zone 1 waters (capped 1200 -> 2 cycles), zone 2 below threshold */
+    CHECK_EQ(n, 3);
+    CHECK_EQ(s[0].zone, 1);
+    CHECK_EQ(s[2].zone, 1);
+}
+
+static void test_skip_rules(void)
+{
+    irr_config_t c;
+    irr_config_defaults(&c, 4);
+    irr_weather_t w = { .valid = true, .tmin_today = 10, .rain_next24 = 6, .rain_prob = 70 };
+    irr_sensors_t s = { 0 };
+    CHECK_EQ(irr_check_skip(&c.skip, &w, &s), IRR_SKIP_RAIN_FORECAST);
+    w.rain_prob = 30;
+    CHECK_EQ(irr_check_skip(&c.skip, &w, &s), IRR_SKIP_NONE);
+    s.rain_sensor_wet = true;
+    CHECK_EQ(irr_check_skip(&c.skip, &w, &s), IRR_SKIP_RAIN_SENSOR);
+    s.rain_sensor_wet = false;
+    w.tmin_today = 1;
+    CHECK_EQ(irr_check_skip(&c.skip, &w, &s), IRR_SKIP_FREEZE);
+}
+
+static void test_engine_schedule(void)
+{
+    irr_config_t c;
+    setup_cfg(&c);
+    c.zones[0].max_cycle_s = c.zones[1].max_cycle_s = 0;
+    c.programs[0].steps[0].duration_s = 300;
+    c.programs[0].steps[1].duration_s = 300;
+    c.programs[0].zone_delay_s = 5;
+    c.master.enabled = true;
+    c.master.output = 4;
+    c.master.lead_s = 2;
+    c.master.lag_s = 5;
+    c.zones[2].use_master = c.zones[3].use_master = true;
+    CHECK(irr_config_validate(&c, 8) == NULL);
+
+    reset_io();
+    irr_engine_t e;
+    irr_engine_init(&e, &c, &HOOKS);
+    int32_t day = irr_days_from_civil(2026, 12, 14);   /* Monday */
+    irr_now_t now = at(day, 5, 59, 58, 1000);
+    irr_engine_tick(&e, &now);
+    CHECK(!outputs[4]);
+
+    run_for(&e, &now, 2);                 /* 06:00:00 */
+    CHECK(outputs[4]);                    /* master lead */
+    CHECK(!outputs[0]);
+    CHECK_EQ(count_events(IRR_EV_PROGRAM_START), 1);
+
+    run_for(&e, &now, 2);                 /* +2 */
+    CHECK(outputs[0]);
+    irr_status_t st;
+    irr_engine_status(&e, &now, &st);
+    CHECK_EQ(st.zone, 1);
+    CHECK_EQ(st.zone_remaining, 300);
+
+    run_for(&e, &now, 300);               /* +302 */
+    CHECK(!outputs[0]);
+    CHECK(outputs[4]);                    /* master held through zone delay */
+    run_for(&e, &now, 5);                 /* +307 */
+    CHECK(outputs[1]);
+    CHECK(outputs[4]);
+    run_for(&e, &now, 300);               /* +607 */
+    CHECK(!outputs[1]);
+    CHECK(outputs[4]);
+    CHECK_EQ(count_events(IRR_EV_PROGRAM_END), 1);
+    run_for(&e, &now, 5);                 /* +612 lag */
+    CHECK(!outputs[4]);
+    CHECK_EQ(count_events(IRR_EV_ZONE_START), 2);
+    CHECK_EQ(count_events(IRR_EV_ZONE_STOP), 2);
+
+    /* no double trigger the same day */
+    run_for(&e, &now, 3600);
+    CHECK_EQ(count_events(IRR_EV_PROGRAM_START), 1);
+
+    /* next run is tomorrow 06:00 */
+    int32_t nd; uint16_t nm; uint8_t np;
+    CHECK(irr_engine_next_run(&e, &now, &nd, &nm, &np));
+    CHECK_EQ(nd, day + 1); CHECK_EQ(nm, 360); CHECK_EQ(np, 1);
+
+    /* rain delay pushes next run */
+    irr_engine_set_rain_delay(&e, 2, &now);
+    CHECK(irr_engine_next_run(&e, &now, &nd, &nm, &np));
+    CHECK_EQ(nd, day + 2);
+}
+
+static void test_engine_skip_and_manual(void)
+{
+    irr_config_t c;
+    setup_cfg(&c);
+    reset_io();
+    irr_engine_t e;
+    irr_engine_init(&e, &c, &HOOKS);
+    int32_t day = irr_days_from_civil(2026, 12, 14);
+    irr_weather_t w = { .valid = true, .tmin_today = 12, .et0_today = 5, .rain_next24 = 12, .rain_prob = 90 };
+    irr_engine_set_weather(&e, &w, day);
+    irr_now_t now = at(day, 5, 59, 59, 50);
+    irr_engine_tick(&e, &now);
+    run_for(&e, &now, 2);
+    CHECK_EQ(count_events(IRR_EV_SKIP), 1);
+    CHECK_EQ(events[n_events - 1].skip, IRR_SKIP_RAIN_FORECAST);
+    CHECK_EQ(count_events(IRR_EV_PROGRAM_START), 0);
+
+    /* manual zone run, capped by max runtime */
+    c.max_zone_runtime_s = 600;
+    CHECK_EQ(irr_engine_run_zone(&e, 3, 9999, IRR_SRC_MANUAL, &now), 0);
+    CHECK(outputs[2]);
+    run_for(&e, &now, 599);
+    CHECK(outputs[2]);
+    run_for(&e, &now, 1);
+    CHECK(!outputs[2]);
+
+    /* manual program run ignores skip rules, stop all clears */
+    CHECK_EQ(irr_engine_run_program(&e, 1, IRR_SRC_REMOTE, false, &now), 0);
+    CHECK(outputs[0]);
+    irr_status_t st;
+    irr_engine_status(&e, &now, &st);
+    CHECK_EQ(st.queue_remaining, 1200);   /* steps clamped to max runtime 600 */
+    irr_engine_stop_all(&e, &now);
+    CHECK(!outputs[0]);
+    irr_engine_status(&e, &now, &st);
+    CHECK_EQ(st.zone, 0);
+    CHECK_EQ(st.queue_remaining, 0);
+    CHECK_EQ(count_events(IRR_EV_PROGRAM_END), 1);
+
+    /* mode off skips schedule */
+    irr_engine_set_mode(&e, IRR_MODE_OFF, &now);
+    w.rain_next24 = 0;
+    irr_engine_set_weather(&e, &w, day + 1);
+    run_for(&e, &now, 86400);
+    CHECK_EQ(events[n_events - 1].skip, IRR_SKIP_MODE_OFF);
+}
+
+static void test_water_balance_rollover(void)
+{
+    irr_config_t c;
+    setup_cfg(&c);
+    irr_engine_t e;
+    irr_engine_init(&e, &c, &HOOKS);
+    float d0 = e.deficit[0];
+    irr_weather_t w = { .valid = true, .et0_yesterday = 5, .tmin_today = 10 };
+    int32_t day = 20000;
+    irr_engine_set_weather(&e, &w, day);
+    irr_now_t now = at(day, 1, 0, 0, 1);
+    irr_engine_tick(&e, &now);     /* first: only records the day */
+    CHECK(fabsf(e.deficit[0] - d0) < 0.001f);
+    irr_engine_set_weather(&e, &w, day + 1);
+    irr_engine_tick(&e, &now);
+    CHECK(fabsf(e.deficit[0] - (d0 + 4)) < 0.001f);
+    irr_engine_tick(&e, &now);     /* idempotent */
+    CHECK(fabsf(e.deficit[0] - (d0 + 4)) < 0.001f);
+}
+
+static void test_json(void)
+{
+    irr_config_t c, d;
+    setup_cfg(&c);
+    c.programs[0].season_from = 301;
+    c.programs[0].season_to = 1031;
+    c.programs[0].days.mode = IRR_DAYS_INTERVAL;
+    c.programs[0].days.anchor_day = irr_days_from_civil(2026, 12, 1);
+    c.programs[0].starts[1] = (irr_start_t){ IRR_START_SUNSET, 15 };
+    c.programs[0].n_starts = 2;
+    snprintf(c.zones[1].name, sizeof(c.zones[1].name), "Front lawn");
+    c.zones[2].type = IRR_ZONE_DRIP;
+
+    cJSON *j = irr_json_config(&c);
+    char *txt = cJSON_PrintUnformatted(j);
+    cJSON_Delete(j);
+
+    irr_config_defaults(&d, 1);
+    cJSON *p = cJSON_Parse(txt);
+    CHECK(irr_json_parse_config(p, &d) == NULL);
+    cJSON_Delete(p);
+    CHECK_EQ(d.n_zones, 4);
+    CHECK(strcmp(d.zones[1].name, "Front lawn") == 0);
+    CHECK_EQ(d.zones[2].type, IRR_ZONE_DRIP);
+    CHECK_EQ(d.n_programs, 1);
+    CHECK_EQ(d.programs[0].n_starts, 2);
+    CHECK_EQ(d.programs[0].starts[1].type, IRR_START_SUNSET);
+    CHECK_EQ(d.programs[0].starts[1].minute, 15);
+    CHECK_EQ(d.programs[0].season_to, 1031);
+    CHECK_EQ(d.programs[0].days.anchor_day, c.programs[0].days.anchor_day);
+    CHECK_EQ(d.programs[0].steps[1].duration_s, 1200);
+    CHECK(irr_config_validate(&d, 8) == NULL);
+    free(txt);
+
+    /* bad input */
+    irr_program_t prog;
+    irr_program_defaults(&prog, 1);
+    cJSON *bad = cJSON_Parse("{\"adjust\":\"magic\"}");
+    CHECK(irr_json_parse_program(bad, &prog) != NULL);
+    cJSON_Delete(bad);
+}
+
+static void test_validate(void)
+{
+    irr_config_t c;
+    setup_cfg(&c);
+    CHECK(irr_config_validate(&c, 4) == NULL);
+    CHECK(irr_config_validate(&c, 3) != NULL);       /* zone 4 output 3 */
+    c.programs[0].steps[0].zone = 9;
+    CHECK(irr_config_validate(&c, 8) != NULL);
+}
+
+int main(void)
+{
+    test_calendar();
+    test_days();
+    test_cycle_soak();
+    test_adjust();
+    test_skip_rules();
+    test_engine_schedule();
+    test_engine_skip_and_manual();
+    test_water_balance_rollover();
+    test_json();
+    test_validate();
+    printf("%d checks, %d failures\n", checks, failures);
+    return failures ? 1 : 0;
+}

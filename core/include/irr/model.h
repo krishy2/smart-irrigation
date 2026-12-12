@@ -1,0 +1,152 @@
+/*
+ * Irrigation core: data model.
+ * Portable C99, no platform dependencies.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define IRR_MAX_ZONES      16
+#define IRR_MAX_PROGRAMS   16
+#define IRR_MAX_STEPS      32
+#define IRR_MAX_STARTS     6
+#define IRR_NAME_LEN       32
+#define IRR_MAX_SLOTS      128  /* after cycle/soak expansion */
+#define IRR_NO_OUTPUT      0xFF
+
+typedef enum {
+    IRR_ZONE_LAWN = 0,
+    IRR_ZONE_SHRUBS,
+    IRR_ZONE_TREES,
+    IRR_ZONE_DRIP,
+    IRR_ZONE_VEGETABLES,
+    IRR_ZONE_CUSTOM,
+} irr_zone_type_t;
+
+typedef struct {
+    uint8_t id;                 /* 1..n */
+    bool enabled;
+    char name[IRR_NAME_LEN];
+    uint8_t output;             /* HAL output index, 0-based */
+    bool use_master;
+    irr_zone_type_t type;
+    float kc;                   /* crop coefficient */
+    float precip_rate;          /* mm/h applied by the emitters */
+    float efficiency;           /* 0.3..1.0 */
+    float taw;                  /* total available water in root zone, mm */
+    float mad;                  /* management allowed depletion, 0..1 */
+    uint16_t max_cycle_s;       /* 0 = no cycle/soak */
+    uint16_t min_soak_s;
+    float flow_expected;        /* l/min, 0 = unknown */
+} irr_zone_t;
+
+typedef enum {
+    IRR_START_FIXED = 0,        /* minute = minute of day */
+    IRR_START_SUNRISE,          /* minute = offset from sunrise */
+    IRR_START_SUNSET,           /* minute = offset from sunset */
+} irr_start_type_t;
+
+typedef struct {
+    irr_start_type_t type;
+    int16_t minute;
+} irr_start_t;
+
+typedef enum {
+    IRR_DAYS_WEEKDAYS = 0,      /* weekday_mask bit 0 = Sunday */
+    IRR_DAYS_INTERVAL,          /* every `interval` days counted from `anchor_day` */
+    IRR_DAYS_ODD,
+    IRR_DAYS_EVEN,
+} irr_days_mode_t;
+
+typedef struct {
+    irr_days_mode_t mode;
+    uint8_t weekday_mask;
+    uint8_t interval;
+    int32_t anchor_day;         /* days since 1970-01-01 */
+} irr_days_t;
+
+typedef struct {
+    uint8_t zone;               /* zone id */
+    uint32_t duration_s;
+    uint16_t max_cycle_s;       /* 0 = inherit from zone */
+    uint16_t min_soak_s;        /* 0 = inherit from zone */
+} irr_step_t;
+
+typedef enum {
+    IRR_ADJUST_OFF = 0,
+    IRR_ADJUST_PERCENT,
+    IRR_ADJUST_WATER_BALANCE,
+} irr_adjust_mode_t;
+
+typedef enum {
+    IRR_OVERLAP_QUEUE = 0,
+    IRR_OVERLAP_SKIP,
+} irr_overlap_t;
+
+typedef struct {
+    uint8_t id;
+    bool enabled;
+    char name[IRR_NAME_LEN];
+    irr_start_t starts[IRR_MAX_STARTS];
+    uint8_t n_starts;
+    irr_days_t days;
+    uint16_t season_from;       /* MMDD, 0 = whole year */
+    uint16_t season_to;         /* MMDD inclusive */
+    uint8_t monthly_pct[12];    /* manual seasonal adjust, 100 = unchanged */
+    irr_step_t steps[IRR_MAX_STEPS];
+    uint8_t n_steps;
+    uint16_t zone_delay_s;
+    irr_adjust_mode_t adjust;
+    irr_overlap_t overlap;
+} irr_program_t;
+
+typedef struct {
+    bool rain_sensor;           /* skip when rain sensor reports wet */
+    float rain_forecast_mm;     /* skip if forecast next 24h >= mm ... */
+    uint8_t rain_forecast_prob; /* ... with probability >= % (0 = ignore probability) */
+    float rain_past_mm;         /* skip if rain in last 24 h >= mm (0 = off) */
+    bool freeze;
+    float freeze_c;
+    bool wind;
+    float wind_kmh;
+} irr_skip_rules_t;
+
+typedef struct {
+    bool enabled;
+    uint8_t output;
+    uint16_t lead_s;            /* master on before zone */
+    uint16_t lag_s;             /* master off after zone */
+} irr_master_t;
+
+typedef struct {
+    irr_zone_t zones[IRR_MAX_ZONES];
+    uint8_t n_zones;
+    irr_program_t programs[IRR_MAX_PROGRAMS];
+    uint8_t n_programs;
+    irr_master_t master;
+    irr_skip_rules_t skip;
+    uint32_t max_zone_runtime_s;    /* hard safety limit per slot */
+    float et0_reference;            /* mm/day, typical peak-season ET0 for percent mode */
+    uint8_t max_adjust_pct;         /* clamp for percent mode, e.g. 200 */
+} irr_config_t;
+
+/* Defaults for a zone type (kc, precip rate, efficiency, taw, mad, cycle/soak). */
+void irr_zone_defaults(irr_zone_t *z, irr_zone_type_t type);
+void irr_config_defaults(irr_config_t *cfg, uint8_t n_zones);
+void irr_program_defaults(irr_program_t *p, uint8_t id);
+
+const irr_zone_t *irr_find_zone(const irr_config_t *cfg, uint8_t zone_id);
+irr_zone_t *irr_find_zone_mut(irr_config_t *cfg, uint8_t zone_id);
+const irr_program_t *irr_find_program(const irr_config_t *cfg, uint8_t program_id);
+
+/* Returns NULL when valid, otherwise a static error string. */
+const char *irr_config_validate(const irr_config_t *cfg, uint8_t n_outputs);
+
+#ifdef __cplusplus
+}
+#endif

@@ -1,0 +1,22 @@
+{
+  "name": "irrigation-webui",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --mode mock",
+    "build": "tsc --noEmit && vite build && node scripts/gzip.mjs",
+    "build:demo": "vite build --mode mock --outDir dist-demo",
+    "screenshots": "npm run build:demo && node scripts/screenshots.mjs"
+  },
+  "dependencies": {
+    "preact": "^10.27.0"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.0",
+    "puppeteer-core": "^24.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0",
+    "vite-plugin-singlefile": "^2.3.0"
+  }
+}

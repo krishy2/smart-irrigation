@@ -1,0 +1,467 @@
+#include <stdio.h>
+#include <string.h>
+#include <sys/time.h>
+
+#include "app.h"
+#include "board.h"
+#include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "freertos/task.h"
+#include "irr/json.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+
+static const char *TAG = "app";
+
+irr_config_t g_cfg;
+irr_engine_t g_engine;
+app_settings_t g_set;
+weather_info_t g_weather;
+net_status_t g_net;
+
+static SemaphoreHandle_t s_lock;
+static TaskHandle_t s_pub_task;
+static QueueHandle_t s_events;
+static bool s_runtime_dirty;
+
+void app_lock(void) { xSemaphoreTakeRecursive(s_lock, portMAX_DELAY); }
+void app_unlock(void) { xSemaphoreGiveRecursive(s_lock); }
+
+/* ------------------------------------------------------------------ time */
+
+time_t app_utc(void)
+{
+    return time(NULL);
+}
+
+void app_now(irr_now_t *now)
+{
+    uint32_t mono = (uint32_t)(esp_timer_get_time() / 1000000);
+    time_t t = time(NULL);
+    if (t < 1735689600) {           /* before 2025: not synced */
+        memset(now, 0, sizeof(*now));
+        now->mono_s = mono;
+        return;
+    }
+    int64_t local = (int64_t)t + g_set.utc_offset_s;
+    int32_t day = (int32_t)(local / 86400);
+    uint32_t sod = (uint32_t)(local % 86400);
+    irr_now_from_local(now, day, sod, mono);
+}
+
+/* ------------------------------------------------------------- persistence */
+
+static void nvs_put_json(const char *key, cJSON *j)
+{
+    char *txt = cJSON_PrintUnformatted(j);
+    cJSON_Delete(j);
+    if (!txt) {
+        return;
+    }
+    nvs_handle_t h;
+    if (nvs_open("irr", NVS_READWRITE, &h) == ESP_OK) {
+        esp_err_t err = nvs_set_blob(h, key, txt, strlen(txt) + 1);
+        if (err == ESP_OK) {
+            err = nvs_commit(h);
+        }
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "save %s: %s", key, esp_err_to_name(err));
+        }
+        nvs_close(h);
+    }
+    cJSON_free(txt);
+}
+
+static cJSON *nvs_get_json(const char *key)
+{
+    nvs_handle_t h;
+    cJSON *j = NULL;
+    if (nvs_open("irr", NVS_READONLY, &h) != ESP_OK) {
+        return NULL;
+    }
+    size_t len = 0;
+    if (nvs_get_blob(h, key, NULL, &len) == ESP_OK && len > 0) {
+        char *buf = malloc(len);
+        if (buf && nvs_get_blob(h, key, buf, &len) == ESP_OK) {
+            j = cJSON_ParseWithLength(buf, len);
+        }
+        free(buf);
+    }
+    nvs_close(h);
+    return j;
+}
+
+void app_save_config(void)
+{
+    nvs_put_json("cfg", irr_json_config(&g_cfg));
+}
+
+void app_save_settings(void)
+{
+    nvs_put_json("set", settings_to_json(&g_set, true));
+}
+
+void app_save_runtime(void)
+{
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddNumberToObject(j, "mode", g_engine.mode);
+    cJSON_AddNumberToObject(j, "rain_delay_until", g_engine.rain_delay_until);
+    cJSON_AddNumberToObject(j, "bucket_day", g_engine.bucket_day);
+    cJSON *d = cJSON_AddArrayToObject(j, "deficit");
+    for (int i = 0; i < IRR_MAX_ZONES; i++) {
+        cJSON_AddItemToArray(d, cJSON_CreateNumber(g_engine.deficit[i]));
+    }
+    nvs_put_json("rt", j);
+    s_runtime_dirty = false;
+}
+
+static void load_runtime(void)
+{
+    cJSON *j = nvs_get_json("rt");
+    if (!j) {
+        return;
+    }
+    cJSON *x;
+    if ((x = cJSON_GetObjectItem(j, "mode")) && cJSON_IsNumber(x)) g_engine.mode = (irr_mode_t)x->valueint;
+    if ((x = cJSON_GetObjectItem(j, "rain_delay_until")) && cJSON_IsNumber(x)) g_engine.rain_delay_until = x->valueint;
+    if ((x = cJSON_GetObjectItem(j, "bucket_day")) && cJSON_IsNumber(x)) g_engine.bucket_day = x->valueint;
+    cJSON *d = cJSON_GetObjectItem(j, "deficit");
+    int i = 0;
+    cJSON_ArrayForEach(x, d) {
+        if (i < IRR_MAX_ZONES && cJSON_IsNumber(x)) g_engine.deficit[i] = (float)x->valuedouble;
+        i++;
+    }
+    cJSON_Delete(j);
+}
+
+void app_load_all(void)
+{
+    settings_defaults(&g_set);
+    cJSON *s = nvs_get_json("set");
+    if (s) {
+        settings_from_json(s, &g_set);
+        cJSON_Delete(s);
+    }
+
+    const board_info_t *bi = board_info();
+    uint8_t outs = bi->n_outputs;
+    irr_config_defaults(&g_cfg, bi->n_zones ? bi->n_zones : 4);
+    if (bi->master_output != BOARD_NO_MASTER) {
+        g_cfg.master.enabled = true;
+        g_cfg.master.output = bi->master_output;
+    }
+    cJSON *c = nvs_get_json("cfg");
+    if (c) {
+        irr_config_t tmp = g_cfg;
+        const char *err = irr_json_parse_config(c, &tmp);
+        if (!err) {
+            err = irr_config_validate(&tmp, outs);
+        }
+        if (err) {
+            ESP_LOGE(TAG, "stored config rejected: %s (using defaults)", err);
+        } else {
+            g_cfg = tmp;
+        }
+        cJSON_Delete(c);
+    }
+}
+
+void factory_reset(void)
+{
+    ESP_LOGW(TAG, "factory reset");
+    board_all_off();
+    nvs_handle_t h;
+    if (nvs_open("irr", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_erase_all(h);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    esp_restart();
+}
+
+/* ------------------------------------------------------------- events */
+
+static void hook_output(void *ctx, uint8_t output, bool on)
+{
+    (void)ctx;
+    board_set_output(output, on);
+}
+
+static void hook_event(void *ctx, const irr_event_t *ev)
+{
+    (void)ctx;
+    app_on_event(ev);
+}
+
+void app_on_event(const irr_event_t *ev)
+{
+    history_add(ev, (uint32_t)app_utc());
+    if (ev->type == IRR_EV_ZONE_STOP) {
+        s_runtime_dirty = true;
+    }
+    if (s_events) {
+        xQueueSend(s_events, ev, 0);
+    }
+    app_notify();
+}
+
+void app_notify(void)
+{
+    if (s_pub_task) {
+        xTaskNotifyGive(s_pub_task);
+    }
+}
+
+/* ------------------------------------------------------------- JSON views */
+
+static const char *phase_name(irr_phase_t p)
+{
+    switch (p) {
+    case IRR_PHASE_LEAD: return "master_lead";
+    case IRR_PHASE_RUN: return "running";
+    case IRR_PHASE_PAUSE: return "soak";
+    default: return "idle";
+    }
+}
+
+static void add_local_iso(cJSON *j, const char *key, int32_t day, uint16_t minute)
+{
+    uint16_t y; uint8_t m, d;
+    irr_civil_from_days(day, &y, &m, &d, NULL);
+    char buf[24];
+    snprintf(buf, sizeof(buf), "%04u-%02u-%02uT%02u:%02u", y, m, d, minute / 60, minute % 60);
+    cJSON_AddStringToObject(j, key, buf);
+}
+
+cJSON *app_state_json(void)
+{
+    irr_now_t now;
+    app_now(&now);
+    irr_status_t st;
+    irr_engine_status(&g_engine, &now, &st);
+
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddStringToObject(j, "mode", st.mode == IRR_MODE_OFF ? "off" : (st.rain_delay_until ? "rain_delay" : "auto"));
+    if (st.rain_delay_until) {
+        add_local_iso(j, "rain_delay_until", st.rain_delay_until, 0);
+    } else {
+        cJSON_AddNullToObject(j, "rain_delay_until");
+    }
+    cJSON *run = cJSON_AddObjectToObject(j, "running");
+    cJSON_AddStringToObject(run, "phase", phase_name(st.phase));
+    cJSON_AddNumberToObject(run, "zone", st.zone);
+    cJSON_AddNumberToObject(run, "program", st.program);
+    cJSON_AddNumberToObject(run, "remaining", st.zone_remaining);
+    cJSON_AddNumberToObject(run, "queue_remaining", st.queue_remaining);
+    cJSON_AddBoolToObject(j, "master_on", st.master_on);
+
+    int32_t nd; uint16_t nm; uint8_t np;
+    if (irr_engine_next_run(&g_engine, &now, &nd, &nm, &np)) {
+        cJSON *nx = cJSON_AddObjectToObject(j, "next_run");
+        add_local_iso(nx, "at", nd, nm);
+        cJSON_AddNumberToObject(nx, "program", np);
+    } else {
+        cJSON_AddNullToObject(j, "next_run");
+    }
+
+    cJSON *zones = cJSON_AddArrayToObject(j, "zones");
+    for (uint8_t i = 0; i < g_cfg.n_zones; i++) {
+        const irr_zone_t *z = &g_cfg.zones[i];
+        cJSON *zj = cJSON_CreateObject();
+        cJSON_AddNumberToObject(zj, "id", z->id);
+        cJSON_AddBoolToObject(zj, "on", st.phase == IRR_PHASE_RUN && st.zone == z->id);
+        cJSON_AddNumberToObject(zj, "remaining", st.zone == z->id ? st.zone_remaining : 0);
+        cJSON_AddNumberToObject(zj, "deficit", g_engine.deficit[z->id - 1]);
+        cJSON_AddItemToArray(zones, zj);
+    }
+
+    cJSON *sens = cJSON_AddObjectToObject(j, "sensors");
+    if (board_has_rain_input()) {
+        cJSON_AddBoolToObject(sens, "rain", g_engine.sensors.rain_sensor_wet);
+    } else {
+        cJSON_AddNullToObject(sens, "rain");
+    }
+    if (g_engine.last_skip) {
+        cJSON *ls = cJSON_AddObjectToObject(j, "last_skip");
+        cJSON_AddStringToObject(ls, "reason", irr_skip_name(g_engine.last_skip));
+        cJSON_AddNumberToObject(ls, "program", g_engine.last_skip_program);
+    } else {
+        cJSON_AddNullToObject(j, "last_skip");
+    }
+    cJSON_AddBoolToObject(j, "time_valid", now.valid);
+    if (now.valid) {
+        add_local_iso(j, "local_time", now.day, (uint16_t)(now.sec_of_day / 60));
+    }
+    return j;
+}
+
+cJSON *app_weather_json(void)
+{
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddBoolToObject(j, "valid", g_weather.valid);
+    cJSON_AddBoolToObject(j, "enabled", g_set.weather_enabled);
+    cJSON_AddNumberToObject(j, "fetched", (double)g_weather.fetched);
+    cJSON_AddStringToObject(j, "error", g_weather.error);
+    if (g_weather.valid) {
+        cJSON *days = cJSON_AddArrayToObject(j, "days");
+        for (int i = 0; i < 3; i++) {
+            cJSON *d = cJSON_CreateObject();
+            add_local_iso(d, "date", g_weather.today - 1 + i, 0);
+            cJSON_AddNumberToObject(d, "et0", g_weather.et0[i]);
+            cJSON_AddNumberToObject(d, "rain", g_weather.rain[i]);
+            cJSON_AddNumberToObject(d, "rain_prob", g_weather.rain_prob[i]);
+            cJSON_AddNumberToObject(d, "tmin", g_weather.tmin[i]);
+            cJSON_AddNumberToObject(d, "tmax", g_weather.tmax[i]);
+            cJSON_AddNumberToObject(d, "wind", g_weather.wind[i]);
+            cJSON_AddItemToArray(days, d);
+        }
+    }
+    float f = irr_percent_factor(&g_cfg, &g_engine.weather);
+    cJSON_AddNumberToObject(j, "factor", (int)(f * 100 + 0.5f));
+    irr_skip_t sk = irr_check_skip(&g_cfg.skip, &g_engine.weather, &g_engine.sensors);
+    if (sk) {
+        cJSON_AddStringToObject(j, "skip", irr_skip_name(sk));
+    } else {
+        cJSON_AddNullToObject(j, "skip");
+    }
+    cJSON_AddNumberToObject(j, "sunrise", g_engine.weather.sunrise_min);
+    cJSON_AddNumberToObject(j, "sunset", g_engine.weather.sunset_min);
+    return j;
+}
+
+cJSON *app_info_json(void)
+{
+    const esp_app_desc_t *d = esp_app_get_description();
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddStringToObject(j, "model", board_info()->n_outputs > 6 ? "IRR-8" : "IRR-4");
+    cJSON_AddStringToObject(j, "board", board_info()->name);
+    cJSON_AddNumberToObject(j, "outputs", board_info()->n_outputs);
+    cJSON_AddStringToObject(j, "fw", d->version);
+    cJSON_AddStringToObject(j, "build", d->date);
+    cJSON_AddStringToObject(j, "name", g_set.device_name);
+    cJSON_AddBoolToObject(j, "provisioned", g_set.provisioned);
+    cJSON_AddBoolToObject(j, "rain_input", board_has_rain_input());
+    cJSON_AddNumberToObject(j, "uptime", (double)(esp_timer_get_time() / 1000000));
+    cJSON_AddNumberToObject(j, "free_heap", esp_get_free_heap_size());
+    cJSON *n = cJSON_AddObjectToObject(j, "network");
+    cJSON_AddBoolToObject(n, "connected", g_net.sta_connected);
+    cJSON_AddStringToObject(n, "ssid", g_set.wifi_ssid);
+    cJSON_AddStringToObject(n, "ip", g_net.ip);
+    cJSON_AddNumberToObject(n, "rssi", g_net.rssi);
+    cJSON_AddBoolToObject(n, "ap", g_net.ap_active);
+    cJSON_AddStringToObject(n, "ap_ssid", g_net.ap_ssid);
+    return j;
+}
+
+/* ------------------------------------------------------------- tasks */
+
+static void publisher_task(void *arg)
+{
+    (void)arg;
+    irr_event_t ev;
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+        while (xQueueReceive(s_events, &ev, 0) == pdTRUE) {
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddStringToObject(e, "type", irr_event_name(ev.type));
+            cJSON_AddNumberToObject(e, "zone", ev.zone);
+            cJSON_AddNumberToObject(e, "program", ev.program);
+            cJSON_AddStringToObject(e, "source", irr_source_name(ev.source));
+            if (ev.type == IRR_EV_SKIP) cJSON_AddStringToObject(e, "reason", irr_skip_name(ev.skip));
+            cJSON_AddNumberToObject(e, "seconds", ev.seconds);
+            http_ws_broadcast("event", e);
+            mqtt_publish_event(&ev);
+        }
+        app_lock();
+        cJSON *st = app_state_json();
+        app_unlock();
+        http_ws_broadcast("state", st);
+        mqtt_publish_state();
+    }
+}
+
+static void engine_task(void *arg)
+{
+    (void)arg;
+    TickType_t last = xTaskGetTickCount();
+    uint32_t n = 0;
+    irr_phase_t prev_phase = IRR_PHASE_IDLE;
+    for (;;) {
+        vTaskDelayUntil(&last, pdMS_TO_TICKS(1000));
+        board_heartbeat();
+        irr_now_t now;
+        app_lock();
+        irr_sensors_t s = g_engine.sensors;
+        s.rain_sensor_wet = board_rain_wet();
+        irr_engine_set_sensors(&g_engine, &s);
+        app_now(&now);
+        irr_engine_tick(&g_engine, &now);
+        bool active = g_engine.phase != IRR_PHASE_IDLE;
+        if (++n % 3600 == 0 || (s_runtime_dirty && !active)) {
+            app_save_runtime();
+            history_flush();
+        }
+        bool changed = g_engine.phase != prev_phase;
+        prev_phase = g_engine.phase;
+        app_unlock();
+        if (active || changed) {
+            app_notify();   /* countdown updates once per second while running */
+        }
+    }
+}
+
+static void confirm_ota_task(void *arg)
+{
+    (void)arg;
+    /* New image must survive 60 s with the engine running before it is marked valid. */
+    vTaskDelay(pdMS_TO_TICKS(60000));
+    esp_ota_img_states_t st;
+    const esp_partition_t *p = esp_ota_get_running_partition();
+    if (esp_ota_get_state_partition(p, &st) == ESP_OK && st == ESP_OTA_IMG_PENDING_VERIFY) {
+        ESP_LOGI(TAG, "marking OTA image valid");
+        esp_ota_mark_app_valid_cancel_rollback();
+    }
+    vTaskDelete(NULL);
+}
+
+void app_main(void)
+{
+    s_lock = xSemaphoreCreateRecursiveMutex();
+    s_events = xQueueCreate(16, sizeof(irr_event_t));
+
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        nvs_flash_erase();
+        nvs_flash_init();
+    }
+
+    board_init();
+    board_all_off();
+    time_t rtc;
+    if (time(NULL) < 1735689600 && board_rtc_read(&rtc)) {
+        struct timeval tv = { .tv_sec = rtc };
+        settimeofday(&tv, NULL);
+        ESP_LOGI(TAG, "time from RTC");
+    }
+    app_load_all();
+    history_init();
+
+    irr_hooks_t hooks = { .set_output = hook_output, .on_event = hook_event, .ctx = NULL };
+    irr_engine_init(&g_engine, &g_cfg, &hooks);
+    load_runtime();
+
+    ESP_LOGI(TAG, "Irrigation controller %s, %u zones, %u programs, provisioned=%d",
+             FW_VERSION, g_cfg.n_zones, g_cfg.n_programs, g_set.provisioned);
+
+    net_start();
+    http_start();
+    mqtt_start();
+    weather_start();
+    display_start();
+
+    xTaskCreate(publisher_task, "publisher", 6144, NULL, 4, &s_pub_task);
+    xTaskCreate(engine_task, "engine", 6144, NULL, 6, NULL);
+    xTaskCreate(confirm_ota_task, "ota_ok", 3072, NULL, 2, NULL);
+}

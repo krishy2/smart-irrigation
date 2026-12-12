@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  core:
+    name: Core engine tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S core -B build/core && cmake --build build/core -j4
+      - run: ctest --test-dir build/core --output-on-failure
+
+  webui:
+    name: Web UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: webui/package-lock.json
+      - run: npm ci
+        working-directory: webui
+      - run: npm run build
+        working-directory: webui
+      - uses: actions/upload-artifact@v4
+        with:
+          name: webui
+          path: webui/dist/index.html.gz
+
+  firmware:
+    name: Firmware (${{ matrix.name }})
+    needs: webui
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.4.1
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: zoneflow, target: esp32s3, defaults: "sdkconfig.defaults" }
+          - { name: waveshare-8ch, target: esp32s3, defaults: "sdkconfig.defaults;sdkconfig.defaults.waveshare-8ch" }
+          - { name: c3-oled, target: esp32c3, defaults: "sdkconfig.defaults;sdkconfig.defaults.c3-oled" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui
+          path: webui/dist
+      - name: Build
+        shell: bash
+        working-directory: firmware/esp32
+        run: |
+          . $IDF_PATH/export.sh
+          idf.py -B build-${{ matrix.name }} -D SDKCONFIG=build-${{ matrix.name }}/sdkconfig \
+            -D SDKCONFIG_DEFAULTS="${{ matrix.defaults }}" -D IDF_TARGET=${{ matrix.target }} build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-${{ matrix.name }}
+          path: |
+            firmware/esp32/build-${{ matrix.name }}/irrigation.bin
+            firmware/esp32/build-${{ matrix.name }}/bootloader/bootloader.bin
+            firmware/esp32/build-${{ matrix.name }}/partition_table/partition-table.bin
