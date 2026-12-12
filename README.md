@@ -1,6 +1,6 @@
-# Smart irrigation controller
+# Evapo
 
-Standalone weather-aware irrigation controller on ESP32, in 4-zone and 8-zone variants. Optional integrations: MQTT, Home Assistant, Control4, cloud remote access.
+Evapo is a standalone weather-aware irrigation controller on ESP32, in 4-zone and 8-zone variants. Optional integrations: MQTT, Home Assistant, Control4, cloud remote access.
 
 A LAN-only variant runs on the Sonoff 4CH R2 (ESP8285, 1 MB): same engine, web UI and MQTT topics, 4 zones, no TLS or cloud. It can be installed over the air from Tasmota.
 

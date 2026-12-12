@@ -58,7 +58,7 @@ Chris's Sonoff 4CH R2 (ESP8285, 1 MB) runs our own firmware ([firmware/esp8266](
 |---|---|
 | `core` | Data model, program evaluation, run queue, cycle/soak, adjustments, skip rules. Pure C, deterministic, takes time and inputs as parameters. |
 | `hal` | Abstract interfaces: `outputs`, `inputs`, `display`, `buttons`, `sensors`. One implementation per board. |
-| `net` | Wi-Fi station, SoftAP fallback, captive portal, mDNS (`irrigation-XXXX.local`), SNTP. |
+| `net` | Wi-Fi station, SoftAP fallback, captive portal, mDNS (`evapo-XXXX.local`), SNTP. |
 | `api_http` | `esp_http_server`: REST + WebSocket push, serves embedded SPA. |
 | `mqtt` | Two independent `esp-mqtt` clients: local (user broker) and cloud. Same topic schema. Optional embedded LAN broker (Espressif `mosquitto` component) for Control4 when the site has no broker. |
 | `weather` | Open-Meteo fetch, cache, fallbacks. |

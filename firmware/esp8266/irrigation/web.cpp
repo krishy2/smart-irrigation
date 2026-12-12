@@ -662,7 +662,7 @@ static void dispatch()
     if (!strncmp(p, "tokens", 6)) return h_tokens(m, uri);
     if (!strcmp(p, "backup") && m == HTTP_GET) {
         if (!auth(SCOPE_ADMIN)) return;
-        s_srv.sendHeader("Content-Disposition", "attachment; filename=irrigation-backup.json");
+        s_srv.sendHeader("Content-Disposition", "attachment; filename=evapo-backup.json");
         return send_json(200, irr_json_config(&g_cfg));
     }
     if (!strcmp(p, "restore") && m == HTTP_POST) return h_restore();

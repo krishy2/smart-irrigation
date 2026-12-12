@@ -1,8 +1,8 @@
 --- @module "mqtt.irrigation_device"
---- MQTT Irrigation, "Smart Irrigation device" mode: the device (our ESP32 or
+--- MQTT Irrigation, "Evapo device" mode: the device (our ESP32 or
 --- Sonoff firmware) runs the schedules, sequences, weather adjustment and
 --- safety. The driver parametrizes it and sends live commands, following the
---- smart-irrigation MQTT v1 spec (docs/MQTT.md in krishy2/smart-irrigation):
+--- Evapo MQTT v1 spec (docs/MQTT.md in krishy2/evapo):
 ---
 ---   state   irrig/<id>/status|info|state|zone/<n>/state|sensors|weather (retained)
 ---   events  irrig/<id>/event

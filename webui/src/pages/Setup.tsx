@@ -60,7 +60,7 @@ export function Setup() {
     body = (
       <div class="stack" style="text-align:center">
         <div style="font-size:44px">💧</div>
-        <h2>Set up your irrigation controller</h2>
+        <h2>Set up your Evapo controller</h2>
         <p class="muted">Takes about two minutes: connect to Wi-Fi, set the location for the weather forecast, name your zones and choose a password.</p>
         <small>{info?.board} · {info?.outputs} outputs · firmware {info?.fw}</small>
         <button class="btn primary" onClick={next}>Start</button>

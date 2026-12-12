@@ -1,6 +1,6 @@
 # Control4 driver: MQTT Irrigation (`cp_mqtt_irrigation.c4z`)
 
-Standalone home of the Control4 driver for the Smart Irrigation devices (and,
+Standalone home of the Control4 driver for Evapo devices (and,
 as a second mode, for plain Tasmota relay boards). User documentation:
 [drivers/cp_mqtt_irrigation/www/documentation/index.md](drivers/cp_mqtt_irrigation/www/documentation/index.md).
 

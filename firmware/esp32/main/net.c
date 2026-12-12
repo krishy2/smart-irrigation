@@ -36,7 +36,7 @@ static void ap_credentials(void)
 {
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
-    snprintf(g_net.ap_ssid, sizeof(g_net.ap_ssid), "Irrigation-%02X%02X", mac[4], mac[5]);
+    snprintf(g_net.ap_ssid, sizeof(g_net.ap_ssid), "Evapo-%02X%02X", mac[4], mac[5]);
     nvs_handle_t h;
     size_t len = sizeof(g_net.ap_pass);
     if (nvs_open("factory", NVS_READONLY, &h) == ESP_OK) {
@@ -207,7 +207,7 @@ void net_start(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     s_sta = esp_netif_create_default_wifi_sta();
     s_ap = esp_netif_create_default_wifi_ap();
-    esp_netif_set_hostname(s_sta, "irrigation");
+    esp_netif_set_hostname(s_sta, "evapo");
 
     wifi_init_config_t wc = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&wc));

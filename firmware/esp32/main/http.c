@@ -730,7 +730,7 @@ static esp_err_t h_backup(httpd_req_t *r)
     app_lock();
     cJSON *j = irr_json_config(&g_cfg);
     app_unlock();
-    httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=irrigation-backup.json");
+    httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=evapo-backup.json");
     return send_json(r, "200 OK", j);
 }
 

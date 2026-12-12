@@ -13,10 +13,10 @@ Records (serial, device ID, certificate fingerprint) go into the backend databas
 
 ## 2. First setup (client side)
 
-1. Power on unprovisioned → SoftAP `Irrigation-XXXX`, WPA2 with the label password (not open). OLED shows SSID and a QR.
+1. Power on unprovisioned → SoftAP `Evapo-XXXX`, WPA2 with the label password (not open). OLED shows SSID and a QR.
 2. Phone joins (scan QR) → captive portal opens the setup wizard (also at `http://192.168.4.1`).
 3. Wizard: Wi-Fi network (scan list) or Ethernet, admin password, location (map pin or browser geolocation), time zone (auto from location), zones (count, names, type), optional cloud claim, optional MQTT broker.
-4. Device joins Wi-Fi, shows its IP and `irrigation-XXXX.local` on the OLED and in the wizard.
+4. Device joins Wi-Fi, shows its IP and `evapo-XXXX.local` on the OLED and in the wizard.
 
 AP fallback: if the configured Wi-Fi is unavailable for 5 min, the AP comes back up (with the label password) while the device keeps retrying the station connection and keeps watering on schedule. A long button press (10 s) also starts the AP; 30 s does a factory reset (config wipe, keys kept).
 

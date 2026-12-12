@@ -1,5 +1,5 @@
 /*
- * Smart irrigation firmware for the Sonoff 4CH R2 (ESP8285, 1 MB flash), LAN only.
+ * Evapo firmware for the Sonoff 4CH R2 (ESP8285, 1 MB flash), LAN only.
  * setup() and loop() are in app.cpp. See ../README.md.
  * The includes below tell the build which Arduino libraries to link.
  */

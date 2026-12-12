@@ -35,7 +35,7 @@ extern "C" void preinit(void)
 }
 
 static const char PAGE[] PROGMEM = R"HTML(<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
-<title>Irrigation update</title><style>body{font-family:system-ui,sans-serif;max-width:420px;margin:40px auto;padding:0 16px;color:#123}
+<title>Evapo update</title><style>body{font-family:system-ui,sans-serif;max-width:420px;margin:40px auto;padding:0 16px;color:#123}
 .c{border:1px solid #cdd;border-radius:12px;padding:20px}button{background:#1a7f5a;color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:15px}
 small{color:#678}</style></head><body><div class=c><h2>Firmware update</h2>
 <p>This is the minimal update image. Upload the full firmware (<b>irrigation.bin</b>) to finish.</p>
@@ -94,7 +94,7 @@ static void set_ap(bool on)
         char ssid[24];
         uint8_t mac[6];
         WiFi.macAddress(mac);
-        snprintf(ssid, sizeof(ssid), "Irrigation-%02x%02x", mac[4], mac[5]);
+        snprintf(ssid, sizeof(ssid), "Evapo-%02x%02x", mac[4], mac[5]);
         WiFi.mode(WIFI_AP_STA);
         WiFi.softAP(ssid);
         dns.start(53, "*", IPAddress(192, 168, 4, 1));
@@ -108,7 +108,7 @@ static void set_ap(bool on)
 void setup()
 {
     Serial.begin(115200);
-    Serial.printf("\nIrrigation minimal update image, sketch %u B, free %u B\n", ESP.getSketchSize(), ESP.getFreeSketchSpace());
+    Serial.printf("\nEvapo minimal update image, sketch %u B, free %u B\n", ESP.getSketchSize(), ESP.getFreeSketchSpace());
     WiFi.persistent(false);         /* never overwrite the stored credentials */
     tasmota_import_t tas;
     if (WiFi.SSID().length()) {

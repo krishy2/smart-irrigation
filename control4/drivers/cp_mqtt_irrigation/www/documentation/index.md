@@ -25,13 +25,13 @@ ______________________________________________________________________
 The MQTT Irrigation driver connects Control4 to an irrigation controller over
 MQTT. It has two modes (**Controller** property):
 
-- **Smart Irrigation device** (default): our own irrigation firmware (ESP32
+- **Evapo device** (default): our own irrigation firmware (ESP32
   product or the Sonoff 4CH firmware) runs the schedules, sequences, weather
   adjustment and safety itself, and keeps watering when Control4 is offline.
   The driver **parametrizes** it (zone names, programs, limits, skip rules,
-  location) and sends live commands. Topics follow the Smart Irrigation MQTT
+  location) and sends live commands. Topics follow the Evapo MQTT
   v1 interface
-  ([docs/MQTT.md](https://github.com/krishy2/smart-irrigation/blob/main/docs/MQTT.md)).
+  ([docs/MQTT.md](https://github.com/krishy2/evapo/blob/main/docs/MQTT.md)).
 - **Tasmota relays**: a plain Tasmota relay board (Sonoff 4CH and the like).
   Here the driver is the brain: it runs zones, programs and the weather
   adjustment, and Tasmota only switches the relays. The driver sends both ON
@@ -46,7 +46,7 @@ MQTT. It has two modes (**Controller** property):
 - [System Requirements](#system-requirements)
 - [Installer Setup](#installer-setup)
   - [Driver Installation](#driver-installation)
-  - [Smart Irrigation Device Setup](#smart-irrigation-device-setup)
+  - [Evapo Device Setup](#evapo-device-setup)
   - [Tasmota Setup](#tasmota-setup)
   - [Driver Properties](#driver-properties)
   - [Actions](#actions)
@@ -63,9 +63,9 @@ MQTT. It has two modes (**Controller** property):
   [krishy2/control4-mqtt](https://github.com/krishy2/control4-mqtt/releases/latest),
   installed and in Built-in or External mode. This driver connects itself to
   it; no other driver from that package is needed.
-- A Smart Irrigation device, or a Tasmota relay board, connected to that broker
+- A Evapo device, or a Tasmota relay board, connected to that broker
 - Tasmota mode with weather adjustment: Internet access from the controller to
-  `api.open-meteo.com` (a Smart Irrigation device fetches its own forecast)
+  `api.open-meteo.com` (a Evapo device fetches its own forecast)
 
 # <span style="color:#660066">Installer Setup</span>
 
@@ -77,7 +77,7 @@ MQTT. It has two modes (**Controller** property):
    irrigation controller. It connects itself to the MQTT Broker driver.
 1. Set **Controller** and follow the matching setup below.
 
-## Smart Irrigation Device Setup
+## Evapo Device Setup
 
 1. In the device's web page, point MQTT at the broker (built-in broker: the
    controller's IP, port `3883`) and note its base topic (`irrig/<id>`). The
@@ -207,7 +207,7 @@ The forecast comes from [Open-Meteo](https://open-meteo.com) every 3 hours.
 - **Apply Safety Settings** - send PulseTime and PowerOnState 0 now.
 - **Push Settings to Device** / **Import Settings from Device** - Smart
   Irrigation device only, see its setup.
-- **Refresh Weather** - fetch the forecast now (on a Smart Irrigation device:
+- **Refresh Weather** - fetch the forecast now (on a Evapo device:
   ask the device to).
 - **Print Status** - print the state, safety, weather and programs to the Lua
   output.
@@ -220,23 +220,23 @@ The forecast comes from [Open-Meteo](https://open-meteo.com) every 3 hours.
 - **Stop Zone** (zone)
 - **Stop All**
 - **Run Program** (program, ignore weather and rain delay)
-- **Set Rain Delay** (hours; a Smart Irrigation device takes whole days, so it
+- **Set Rain Delay** (hours; a Evapo device takes whole days, so it
   is rounded up) / **Clear Rain Delay**
-- Smart Irrigation device only: **Skip Zone**, **Set Mode** (Auto / Off),
+- Evapo device only: **Skip Zone**, **Set Mode** (Auto / Off),
   **Set Rain Sensor** (wet, hold minutes) to feed a Control4 rain contact to the
   device
 
 ### Events
 
 Zone Started, Zone Stopped, Program Started, Program Finished, Program Skipped,
-Device Online, Device Offline, Safety Stop (Smart Irrigation device). A
+Device Online, Device Offline, Safety Stop (Evapo device). A
 program skipped by the winter shutdown fires Program Skipped.
 
 ### Variables
 
 `WATERING`, `ACTIVE_ZONES`, `CURRENT_PROGRAM`, `REMAINING_SECONDS`,
 `DEVICE_ONLINE`, `RAIN_DELAY`, `WEATHER_ADJUST_PERCENT`, `WEATHER_SKIP`,
-`WINTER_SHUTDOWN` (Smart Irrigation device),
+`WINTER_SHUTDOWN` (Evapo device),
 `LAST_ZONE` (the zone of the last Zone Started or Stopped event) and `ZONE_1_ON`
 ... `ZONE_8_ON`.
 

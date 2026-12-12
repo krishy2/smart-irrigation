@@ -1,6 +1,6 @@
--- Tests for the MQTT Irrigation driver in "Smart Irrigation device" mode: the
+-- Tests for the MQTT Irrigation driver in "Evapo device" mode: the
 -- device link (src/mqtt/irrigation_device.lua) and the driver glue. The
--- device side follows docs/MQTT.md (v1) in krishy2/smart-irrigation.
+-- device side follows docs/MQTT.md (v1) in krishy2/evapo.
 --
 -- Run from the repo root:
 --   make test
@@ -258,7 +258,7 @@ local ok, startErr = T.capture(function()
   OnDriverLateInit()
 end)
 T.check("the driver starts", ok, startErr)
-T.eq("device mode is the default", Properties["Controller"], "Smart Irrigation device")
+T.eq("device mode is the default", Properties["Controller"], "Evapo device")
 sent = {}
 T.capture(function()
   ReceivedFromProxy(5002, "BROKER_CONNECTED", {})

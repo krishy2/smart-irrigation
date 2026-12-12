@@ -1,7 +1,7 @@
 /*
  * Wi-Fi: station with access-point fallback and captive DNS, SNTP.
  *
- * Unprovisioned or no Wi-Fi configured: AP "Irrigation-XXXX" (open; setup is only
+ * Unprovisioned or no Wi-Fi configured: AP "Evapo-XXXX" (open; setup is only
  * possible while unprovisioned, everything else needs the admin login).
  * Provisioned: station; if not connected for AP_FALLBACK_S the AP comes up while the
  * station keeps retrying. The AP closes AP_OFF_DELAY_S after the station connects.
@@ -42,10 +42,10 @@ static void set_ap(bool on)
 
 void net_start()
 {
-    snprintf(g_net.ap_ssid, sizeof(g_net.ap_ssid), "Irrigation-%s", g_device_id + 2);
+    snprintf(g_net.ap_ssid, sizeof(g_net.ap_ssid), "Evapo-%s", g_device_id + 2);
     WiFi.persistent(true);
     WiFi.setAutoReconnect(true);
-    WiFi.hostname(String("irrigation-") + g_device_id);
+    WiFi.hostname(String("evapo-") + g_device_id);
     String ssid = WiFi.SSID();      /* from SDK flash */
     if (ssid.length()) {
         WiFi.mode(WIFI_STA);

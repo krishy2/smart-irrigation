@@ -52,7 +52,7 @@ bool settings_check_password(const app_settings_t *s, const char *pw)
 void settings_defaults(app_settings_t *s)
 {
     memset(s, 0, sizeof(*s));
-    snprintf(s->device_name, sizeof(s->device_name), "Irrigation %s", g_device_id + 2);
+    snprintf(s->device_name, sizeof(s->device_name), "Evapo %s", g_device_id + 2);
     s->loc.tz_auto = true;
     s->loc.weather_enabled = true;
     s->mqtt_ha_discovery = true;

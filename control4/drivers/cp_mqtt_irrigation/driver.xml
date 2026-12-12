@@ -48,7 +48,7 @@
     <event>
       <id>8</id>
       <name>Safety Stop</name>
-      <description>When the Smart Irrigation device of NAME stops a zone for safety</description>
+      <description>When the Evapo device of NAME stops a zone for safety</description>
     </event>
     <event>
       <id>7</id>
@@ -148,18 +148,18 @@
       <property>
         <name>Controller</name>
         <type>LIST</type>
-        <default>Smart Irrigation device</default>
+        <default>Evapo device</default>
         <items>
-          <item>Smart Irrigation device</item>
+          <item>Evapo device</item>
           <item>Tasmota relays</item>
         </items>
-        <description>Smart Irrigation device: our firmware runs the schedule, Control4 sets it up. Tasmota relays: Control4 runs the schedule and switches a Tasmota board</description>
+        <description>Evapo device: our firmware runs the schedule, Control4 sets it up. Tasmota relays: Control4 runs the schedule and switches a Tasmota board</description>
       </property>
       <property>
         <name>Device Topic</name>
         <type>STRING</type>
         <default/>
-        <description>Base topic of the Smart Irrigation device, e.g. irrig/a1b2c3 (shown in its web page)</description>
+        <description>Base topic of the Evapo device, e.g. irrig/a1b2c3 (shown in its web page)</description>
       </property>
       <property>
         <name>Device Info</name>
@@ -480,7 +480,7 @@
           <item>Percent</item>
           <item>Water Balance</item>
         </items>
-        <description>Smart Irrigation device: Percent = ET0 / reference; Water Balance = per-zone FAO-56 soil bucket</description>
+        <description>Evapo device: Percent = ET0 / reference; Water Balance = per-zone FAO-56 soil bucket</description>
       </property>
       <property>
         <name>Latitude</name>
@@ -536,7 +536,7 @@
         <type>STRING</type>
         <default/>
         <readonly>true</readonly>
-        <description>Smart Irrigation device: winter shutdown state and 7-day means</description>
+        <description>Evapo device: winter shutdown state and 7-day means</description>
       </property>
       <property>
         <name>Winter Shutdown</name>
@@ -707,11 +707,11 @@
       </command>
       <command>
         <name>Skip Zone</name>
-        <description>Skip to the next zone on NAME (Smart Irrigation device)</description>
+        <description>Skip to the next zone on NAME (Evapo device)</description>
       </command>
       <command>
         <name>Set Mode</name>
-        <description>Set NAME to PARAM1 (Smart Irrigation device)</description>
+        <description>Set NAME to PARAM1 (Evapo device)</description>
         <params>
           <param>
             <name>Mode</name>

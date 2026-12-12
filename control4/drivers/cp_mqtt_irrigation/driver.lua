@@ -4,9 +4,9 @@
 ---     switching 24VAC valves. The driver runs the zones, programs, sequences
 ---     and the weather adjustment; Tasmota only switches the relays, with
 ---     PulseTime as a last-resort cap and PowerOnState 0.
----   * Smart Irrigation device: our own firmware (ESP32 or Sonoff) runs all of
+---   * Evapo device: our own firmware (ESP32 or Sonoff) runs all of
 ---     that itself; the driver parametrizes it and sends live commands over
----     the smart-irrigation MQTT v1 interface.
+---     the Evapo MQTT v1 interface.
 
 require("lib.utils")
 require("drivers-common-public.global.handlers")
@@ -29,7 +29,7 @@ local STATE_PERSIST_KEY = "IrrigationState"
 local WEATHER_PERSIST_KEY = "Weather"
 
 local IMPORTED_PERSIST_KEY = "DeviceImported"
-local DEVICE_MODE = "Smart Irrigation device"
+local DEVICE_MODE = "Evapo device"
 
 local TICK_SECONDS = 5
 local WEATHER_REFRESH = 3 * 60 * 60 -- seconds
@@ -61,8 +61,11 @@ local function deviceId()
   return tostring(C4:GetDeviceID())
 end
 
+local LEGACY_DEVICE_MODE = "Smart Irrigation device" -- name before the Evapo rename
+
 local function isDevice()
-  return prop("Controller") == DEVICE_MODE
+  local c = prop("Controller")
+  return c == DEVICE_MODE or c == LEGACY_DEVICE_MODE
 end
 
 -----------------------------------------------------------------------
@@ -859,7 +862,7 @@ end
 
 function EC.ApplySafetySettings()
   if isDevice() then
-    log:print("Smart Irrigation devices enforce their own run caps")
+    log:print("Evapo devices enforce their own run caps")
     return
   end
   if IsEmpty(controller.cfg.topic) then
@@ -880,7 +883,7 @@ end
 
 function EC.TestZones()
   if isDevice() then
-    log:print("Test Zones is for Tasmota relays; use Start Zone on a Smart Irrigation device")
+    log:print("Test Zones is for Tasmota relays; use Start Zone on a Evapo device")
     return
   end
   -- One minute per zone, one after another: checks the wiring.
@@ -946,7 +949,7 @@ function EC.PrintStatus()
 end
 
 -----------------------------------------------------------------------
--- Smart Irrigation device mode
+-- Evapo device mode
 -----------------------------------------------------------------------
 
 refreshDeviceStatus = function()

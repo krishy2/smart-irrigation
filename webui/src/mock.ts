@@ -152,8 +152,8 @@ export function seed(s: Scenario) {
     model: 'IRR-8', board: 'ZoneFlow rev A', outputs: 9, fw: '0.1.0', build: 'Dec 12 2026', name: 'Garden controller',
     provisioned: !s.setup, rain_input: true, uptime: 273840, free_heap: 182344,
     network: s.setup
-      ? { connected: false, ssid: '', ip: '192.168.4.1', rssi: 0, ap: true, ap_ssid: 'Irrigation-3F2A' }
-      : { connected: true, ssid: 'HomeNet', ip: '192.168.1.48', rssi: -58, ap: false, ap_ssid: 'Irrigation-3F2A' },
+      ? { connected: false, ssid: '', ip: '192.168.4.1', rssi: 0, ap: true, ap_ssid: 'Evapo-3F2A' }
+      : { connected: true, ssid: 'HomeNet', ip: '192.168.1.48', rssi: -58, ap: false, ap_ssid: 'Evapo-3F2A' },
   };
   if (sonoff) {
     Object.assign(info, {

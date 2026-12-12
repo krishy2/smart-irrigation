@@ -522,7 +522,7 @@ void app_main(void)
     irr_engine_set_latitude(&g_engine, g_set.lat);
     load_runtime();
 
-    ESP_LOGI(TAG, "Irrigation controller %s, %u zones, %u programs, provisioned=%d",
+    ESP_LOGI(TAG, "Evapo %s, %u zones, %u programs, provisioned=%d",
              FW_VERSION, g_cfg.n_zones, g_cfg.n_programs, g_set.provisioned);
 
     net_start();

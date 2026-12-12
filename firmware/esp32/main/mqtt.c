@@ -94,7 +94,7 @@ static void ha_discovery(void)
     cJSON *ids = cJSON_AddArrayToObject(dev, "identifiers");
     cJSON_AddItemToArray(ids, cJSON_CreateString(id));
     cJSON_AddStringToObject(dev, "name", g_set.device_name);
-    cJSON_AddStringToObject(dev, "model", "Irrigation controller");
+    cJSON_AddStringToObject(dev, "model", "Evapo irrigation controller");
     cJSON_AddStringToObject(dev, "sw_version", FW_VERSION);
 
     for (uint8_t i = 0; i < g_cfg.n_zones; i++) {

@@ -19,7 +19,7 @@ What it does not have, by design: TLS (anywhere), cloud/remote access, secure bo
 - Weather: Open-Meteo over plain HTTP (`http://api.open-meteo.com/v1/forecast`), every 3 h, 7 past days + 2 forecast days. Open-Meteo has no live/radar rain, so skip and scaling use the forecast.
 - Web UI (Preact, 23 KB gzipped, served from flash): setup wizard, dashboard, manual runs, zones, full sequence editor, history (RAM, last 48 runs), settings, backup/restore, firmware upload. No WebSocket on this board; the UI polls `/api/state` every 2 s.
 - MQTT 3.1.1, plain TCP only (`mqtt://`). Same topics and config API as the ESP32 ([docs/MQTT.md](../../docs/MQTT.md)), so Control4 can fully parametrize it. Home Assistant discovery. QoS 0 publishes.
-- Access point `Irrigation-xxxx` (open, 192.168.4.1, captive portal) when unprovisioned, without Wi-Fi for 5 min, or forced with the button.
+- Access point `Evapo-xxxx` (open, 192.168.4.1, captive portal) when unprovisioned, without Wi-Fi for 5 min, or forced with the button.
 
 ## Toolchain
 
@@ -77,7 +77,7 @@ Tasmota accepts our images through **Firmware Upgrade → Upgrade by file upload
 4. On its first boot the firmware gets Wi-Fi in this order:
    1. `local_config.h`, if you built with one;
    2. the SSID/password (and MQTT host/user/password) **imported from Tasmota's settings** left in flash;
-   3. otherwise the `Irrigation-xxxx` access point.
+   3. otherwise the `Evapo-xxxx` access point.
    The minimal image does the same, so you are not locked out between steps.
 5. Find the device on your router (hostname/IP unchanged in most cases), open it and finish the setup wizard (admin password, location, zones), or let Control4 push the config over MQTT.
 

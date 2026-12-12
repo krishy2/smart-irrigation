@@ -349,7 +349,7 @@ void setup()
     uint8_t mac[6];
     WiFi.macAddress(mac);
     snprintf(g_device_id, sizeof(g_device_id), "%02x%02x%02x", mac[3], mac[4], mac[5]);
-    Serial.printf("\nIrrigation %s (%s), id %s, sketch %u B, free OTA space %u B\n", FW_VERSION, FW_MODEL,
+    Serial.printf("\nEvapo %s (%s), id %s, sketch %u B, free OTA space %u B\n", FW_VERSION, FW_MODEL,
                   g_device_id, ESP.getSketchSize(), ESP.getFreeSketchSpace());
 
     /* No auto-format: on the first boot after a migration from Tasmota, its settings sit in

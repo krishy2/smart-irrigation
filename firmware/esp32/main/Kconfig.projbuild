@@ -1,4 +1,4 @@
-menu "Irrigation controller"
+menu "Evapo irrigation controller"
 
 choice IRR_BOARD
     prompt "Board"

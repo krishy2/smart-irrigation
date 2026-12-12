@@ -421,7 +421,7 @@ void mqtt_loop()
         uint16_t port;
         if (!parse_uri(g_set.mqtt_uri, host, sizeof(host), &port)) return;
         snprintf(will, sizeof(will), "%s/status", s_base);
-        snprintf(id, sizeof(id), "irrigation-%s", g_device_id);
+        snprintf(id, sizeof(id), "evapo-%s", g_device_id);
         if (!s_mq.connect(host, port, id, g_set.mqtt_user, g_set.mqtt_pass, will, "offline")) return;
         s_connected = true;
         Serial.println("MQTT connected");

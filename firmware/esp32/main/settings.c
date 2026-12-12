@@ -63,7 +63,7 @@ void settings_defaults(app_settings_t *s)
     memset(s, 0, sizeof(*s));
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_STA);
-    snprintf(s->device_name, sizeof(s->device_name), "Irrigation %02X%02X", mac[4], mac[5]);
+    snprintf(s->device_name, sizeof(s->device_name), "Evapo %02X%02X", mac[4], mac[5]);
     s->tz_auto = true;
     s->weather_enabled = true;
     s->mqtt_ha_discovery = true;
