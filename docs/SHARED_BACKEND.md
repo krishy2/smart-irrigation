@@ -6,8 +6,7 @@ without backend code changes (see [Adding a product](#9-adding-a-product)). The 
 and **Evapo**; each has a native app and a web page. The same file lives in both repositories:
 `LG-remote/docs/SHARED_BACKEND.md` and `evapo/docs/SHARED_BACKEND.md`. Keep them identical.
 
-> **Pending Chris's confirmation**
-> - Repository name: **`iot-cloud`** (working name, not created yet). The code described here goes there.
+> - Code: **`krishy2/controlpro-iot-cloud`** (private).
 > - Hostname: **`mqtt.control-pro.co.uk`** for everything, with `lg-mqtt.control-pro.co.uk` kept as an alias
 >   (both names on the certificate), so shipped LG apps and boards keep working.
 
@@ -247,7 +246,7 @@ All under `/api/v1`. JSON. Access token in `Authorization: Bearer`. Web pages ke
 2. Release an app version that logs in through the API and uses JWTs, and firmware that uses `lg/<id>/` topics.
 3. Import existing boards (`registry`) as devices, re-flash them with factory credentials, and create user accounts with
    a password-reset email.
-4. Move `lg-mqtt` to the new server, retire the old broker. `LG-remote/server` then points to `iot-cloud`.
+4. Move `lg-mqtt` to the new server, retire the old broker. `LG-remote/server` then points to `controlpro-iot-cloud`.
 
 **Evapo**: no live cloud yet. The ESP32 cloud client is built against this design from the start.
 
@@ -286,4 +285,3 @@ deployed per product from the same repo, because nothing in it is product-specif
   Mosquitto plugin (C, PostgreSQL), or EMQX (now under a Business Source License, terms to check).
 - To verify in the pilot: go-auth behaviour with `use_identity_as_username` on the mTLS listener, and JWT-as-username
   with ESP-IDF and CocoaMQTT clients.
-- Repository name and hostname (see the top of this file).
