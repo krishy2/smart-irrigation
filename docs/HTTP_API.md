@@ -31,6 +31,15 @@ Base: `http://<device>/api`. JSON. Used by the device web UI (also when shown in
 | POST | `/api/ota` | Firmware upload (admin) |
 | GET | `/api/backup`, POST `/api/restore` | Full config export/import |
 
+## Sonoff 4CH R2 differences
+
+Same paths and payloads, except:
+
+- No WebSocket (`/api/info` → `caps.ws:false`); the UI polls `GET /api/state` every 2 s.
+- `/api/ota` takes `multipart/form-data` (field `fw`), `.bin` or `.bin.gz`; `/api/info` → `ota { free, size, minimal }` tells the UI whether the two-step path is needed.
+- History is kept in RAM only (last 48 runs).
+- No cloud settings, no RPC over MQTT.
+
 ## WebSocket
 
 `/api/ws` pushes the same messages as MQTT `state`, `zone/<n>/state`, `sensors` and `event`, as `{ "topic":"state", "data":{…} }`. Clients re-sync with `GET /api/state` after reconnect.

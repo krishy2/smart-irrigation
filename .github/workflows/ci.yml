@@ -65,3 +65,30 @@ jobs:
             firmware/esp32/build-${{ matrix.name }}/irrigation.bin
             firmware/esp32/build-${{ matrix.name }}/bootloader/bootloader.bin
             firmware/esp32/build-${{ matrix.name }}/partition_table/partition-table.bin
+
+  sonoff:
+    name: Firmware (sonoff-4ch, ESP8285)
+    needs: webui
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: webui
+          path: webui/dist
+      - uses: actions/cache@v4
+        with:
+          path: firmware/esp8266/.deps
+          key: esp8266-deps-3.1.2-v1
+      - name: Fetch toolchain (Arduino ESP8266 core 3.1.2, makeEspArduino, cJSON)
+        working-directory: firmware/esp8266
+        run: make tools
+      - name: Build
+        working-directory: firmware/esp8266
+        run: make
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware-sonoff-4ch
+          path: |
+            firmware/esp8266/build/irrigation.bin
+            firmware/esp8266/build/irrigation-minimal.bin

@@ -2,9 +2,14 @@
 
 Standalone weather-aware irrigation controller on ESP32, in 4-zone and 8-zone variants. Optional integrations: MQTT, Home Assistant, Control4, cloud remote access.
 
-The Sonoff 4CH R2 stays on stock Tasmota and is not part of this repo.
+A LAN-only variant runs on the Sonoff 4CH R2 (ESP8285, 1 MB): same engine, web UI and MQTT topics, 4 zones, no TLS or cloud. It can be installed over the air from Tasmota.
 
-Status: design phase. No firmware yet.
+Status: firmware builds for ESP32 (ZoneFlow, Waveshare 8CH, C3 + OLED) and the Sonoff. Not tested on hardware yet.
+
+| Firmware | Docs |
+|---|---|
+| ESP32 product | [firmware/esp32](firmware/esp32/README.md) |
+| Sonoff 4CH R2 (ESP8285) | [firmware/esp8266](firmware/esp8266/README.md) (build, sizes, OTA, Tasmota migration) |
 
 ## Docs
 
@@ -17,7 +22,7 @@ Status: design phase. No firmware yet.
 | [Control4](docs/CONTROL4.md) | DriverWorks driver over MQTT, WebView for the editor |
 | [Remote access](docs/REMOTE_ACCESS.md) | Cloud relay vs VPN, recommendation |
 | [Security](docs/SECURITY.md) | Factory provisioning, setup/AP mode, secure boot, OTA |
-| [ESP8285 assessment](docs/ESP8285_ASSESSMENT.md) | Why the ESP8285/Sonoff cannot be the product |
+| [ESP8285 assessment](docs/ESP8285_ASSESSMENT.md) | What the ESP8285/Sonoff can and cannot do, measured sizes |
 | [Roadmap](docs/ROADMAP.md) | Milestones M0–M8 |
 
 ## Layout
@@ -25,6 +30,7 @@ Status: design phase. No firmware yet.
 ```
 core/               portable C irrigation engine (host-testable)
 firmware/esp32/     product firmware (ESP-IDF)
+firmware/esp8266/   Sonoff 4CH R2 LAN-only firmware (Arduino ESP8266 core)
 webui/              Preact SPA (served by the device and the cloud)
 control4/           DriverWorks driver
 cloud/              relay broker + backend

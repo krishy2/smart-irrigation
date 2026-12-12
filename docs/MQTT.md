@@ -17,7 +17,7 @@ The command and config handling is shared C code in [`core/src/api.c`](../core/s
 
 - Base topic `irrig/<id>`, where `<id>` is the last 3 bytes of the Wi-Fi MAC in lower-case hex (e.g. `irrig/a1b2c3`). Configurable in the web UI (MQTT settings).
 - Payloads are UTF-8 JSON. Maximum command payload: **4096 bytes** (all models). Larger messages are dropped.
-- Device → broker messages are published with QoS 1. Subscribe with QoS 0 or 1.
+- Device → broker messages are published with QoS 1 on the ESP32 and QoS 0 on the Sonoff (its small client keeps no outgoing queue). Retained state topics make up for a lost message on the next change or reconnect. Subscribe with QoS 0 or 1.
 - Commands must be published **non-retained**. The device ignores retained messages on `cmd/…` (so a stale retained command never replays after a reboot).
 - Every command may carry an optional `"req"` string (≤ 31 chars). Config commands echo it in `config/result`.
 - Ids: zones `1..n_zones`, programs `1..16` (`1..8` on the Sonoff). Weekdays `0 = Sunday … 6 = Saturday`. Durations are in seconds unless the field name says otherwise.
@@ -28,7 +28,7 @@ The command and config handling is shared C code in [`core/src/api.c`](../core/s
 |---|---|
 | `irrig/<id>/status` | `online` / `offline` (LWT) |
 | `irrig/<id>/info` | `{ "model":"SONOFF-4CH", "fw":"0.1.0", "ip":"192.168.1.50", "zones":4, "outputs":4, "api":1, "limits":{ "zones":4, "programs":8, "steps":16, "starts":6, "payload":4096 } }` |
-| `irrig/<id>/state` | `{ "mode":"auto|off|rain_delay", "rain_delay_until":null, "running":{ "phase":"idle|lead|run|pause", "zone":3, "program":1, "remaining":312, "queue_remaining":900 }, "master_on":false, "next_run":{ "at":"2026-12-13T05:30", "program":1 }, "zones":[…], "sensors":{…}, "last_skip":null, "time_valid":true, "local_time":"2026-12-12T14:02" }` |
+| `irrig/<id>/state` | `{ "mode":"auto|off|rain_delay", "rain_delay_until":null, "running":{ "phase":"idle|lead|run|pause", "zone":3, "program":1, "remaining":312, "queue_remaining":900 }, "master_on":false, "next_run":{ "at":"2026-12-13T05:30", "program":1 }, "zones":[…], "sensors":{…}, "last_skip":null, "season":{ "dormant":false, "tmax7":24.3, "et07":4.8 }, "time_valid":true, "local_time":"2026-12-12T14:02" }` |
 | `irrig/<id>/zone/<n>/state` | `{ "id":3, "on":true, "remaining":312, "deficit":4.2 }` |
 | `irrig/<id>/sensors` | `{ "rain":false }` (`null` when no rain input is configured) |
 | `irrig/<id>/weather` | `{ "et0":4.1, "rain_fc":0.0, "factor":92, "skip":null }` (`factor` in %) |
@@ -37,7 +37,9 @@ The command and config handling is shared C code in [`core/src/api.c`](../core/s
 
 `irrig/<id>/event`: `{ "type":"zone_start|zone_stop|program_start|program_end|skip|safety_stop", "zone":3, "program":1, "source":"schedule|manual|remote", "reason":"rain_forecast", "seconds":600, "ts":1765540800 }`
 
-`reason` is only present for `skip`. `seconds` is the actual run time for `zone_stop` and the planned total for `program_start`. `ts` is UTC epoch seconds.
+`reason` is only present for `skip`: `rain_sensor`, `rain_forecast`, `rain_past`, `freeze`, `wind`, `rain_delay`, `mode_off`, `season` (program date window), `season_off` (winter shutdown), `no_water_needed`, `overlap`.
+
+`season` in `state`: `dormant` is true while the winter shutdown is active (scheduled programs skipped, manual runs still allowed); `tmax7` / `et07` are the 7-day means of the daily high (°C) and ET₀ (mm) used for the decision (absent until weather data is available). `seconds` is the actual run time for `zone_stop` and the planned total for `program_start`. `ts` is UTC epoch seconds.
 
 ## Live commands (broker → device)
 
@@ -146,6 +148,8 @@ Not configurable over MQTT, by design (lock-out risk): Wi-Fi, MQTT broker settin
 { "master":{ "enabled":false, "output":3, "lead":2, "lag":5 },
   "skip":{ "rain_sensor":true, "rain_forecast_mm":3, "rain_forecast_prob":60, "rain_past_mm":5,
            "freeze":true, "freeze_c":2, "wind":false, "wind_kmh":35 },
+  "dormancy":{ "mode":"climate", "tmax_c":15, "et0_mm":1.0, "margin_c":3, "resume_days":3,
+               "from":"11-01", "to":"02-28" },
   "max_zone_runtime":7200, "et0_reference":6, "max_adjust_pct":200, "manual_default_min":10 }
 ```
 
@@ -153,10 +157,23 @@ Not configurable over MQTT, by design (lock-out risk): Wi-Fi, MQTT broker settin
 |---|---|
 | `master` | Master valve / pump output, seconds on before (`lead`) and after (`lag`) a zone |
 | `skip` | Skip rules. Rain forecast skips when ≥ `rain_forecast_mm` with probability ≥ `rain_forecast_prob` % (0 = ignore probability). Open-Meteo is model data only (no radar), so `cmd/sensor/rain` is the way to feed a real rain sensor. |
+| `dormancy` | Winter shutdown, see below |
 | `max_zone_runtime` | Software cap per zone run, seconds (60..14400). The output layer additionally enforces a fixed hardware cap that MQTT cannot change (Sonoff: 4 h). |
 | `et0_reference` | Typical peak-season ET₀ (mm/day) for `percent` mode |
 | `max_adjust_pct` | Upper clamp of the weather factor in `percent` mode |
 | `manual_default_min` | Default duration for `cmd/zone/<n>` without `duration` |
+
+#### Winter shutdown (`dormancy`)
+
+Stops scheduled watering in the cold season. Manual and MQTT zone runs still work.
+
+| `mode` | Behaviour |
+|---|---|
+| `climate` (default) | Once a day, from the last 7 days of weather: shut down when the mean daily high < `tmax_c` (−10..40 °C) **or** the mean ET₀ < `et0_mm` (0..10 mm, 0 = ignore). Resume when the mean high ≥ `tmax_c` + `margin_c` (0..15 °C) and ET₀ ≥ `et0_mm`, on `resume_days` (1..30) days in a row. Works anywhere on the globe without dates. Needs weather enabled; without weather data the state does not change. |
+| `dates` | Shut down between `from` and `to` (`"MM-DD"`, may wrap over New Year). Written for the northern hemisphere; with a southern latitude (`lat` < 0) the window is shifted by 6 months automatically. |
+| `off` | Never shut down. |
+
+The current state is in `state.season` and on the Home Assistant `binary_sensor` "Winter shutdown". It survives reboots.
 
 ### Location object
 
@@ -176,7 +193,7 @@ With `tz_auto` the UTC offset is taken from Open-Meteo for the location. Without
 
 ## Home Assistant discovery
 
-Optional (on by default). Publishes `homeassistant/…/config` for one `switch` per zone, sensors for ET₀ and weather factor, next run, the rain sensor (when present) and a `button` for stop all.
+Optional (on by default). Publishes `homeassistant/…/config` for one `switch` per zone, sensors for ET₀ and weather factor, next run, a `binary_sensor` for the winter shutdown, the rain sensor (ESP32, when present) and a `button` for stop all.
 
 ## Security
 

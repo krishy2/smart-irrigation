@@ -1,6 +1,6 @@
 # Roadmap
 
-ESP32 standalone product first; integrations (Home Assistant, Control4, cloud) come after the device works on its own. The Sonoff 4CH R2 stays on Tasmota and is not part of this roadmap.
+ESP32 standalone product first; integrations (Home Assistant, Control4, cloud) come after the device works on its own. The Sonoff 4CH R2 gets a LAN-only variant of the same firmware (`firmware/esp8266`), used for testing at Chris's home.
 
 | # | Milestone | Output | Done when |
 |---|---|---|---|
@@ -13,6 +13,8 @@ ESP32 standalone product first; integrations (Home Assistant, Control4, cloud) c
 | M6 | Control4 driver (optional integration) | `control4/`: MQTT transport (embedded broker), commands/events/variables, zone proxies, WebView | Tested on Chris's Control4 system |
 | M7 | Cloud relay | `cloud/`: broker, backend, claim flow, hosted UI, OTA manifest | Remote control from mobile data; OTA rolled out to 2 devices |
 | M8 | Productisation | Secure boot + flash encryption, factory provisioning script, labels, 8-zone variant, soil moisture, docs for installers, CE/RED (ESP32 module is pre-certified, end product still needs a declaration) | First client installation |
+
+| S1 | Sonoff 4CH R2 firmware | `firmware/esp8266/`: engine, web UI, MQTT, Open-Meteo over HTTP, two-step OTA, Tasmota migration | Built (2026-12-12). Done when it has run Chris's zones for 2 weeks |
 
 ## Decisions still open
 

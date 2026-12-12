@@ -59,7 +59,7 @@ A run (scheduled, manual zone, manual program, MQTT/C4 command) becomes a list o
 Open-Meteo forecast API, fetched every 3 h and at 30 min before each program start:
 
 - daily: `et0_fao_evapotranspiration`, `precipitation_sum`, `precipitation_probability_max`, `temperature_2m_min`, `temperature_2m_max`, `wind_speed_10m_max`
-- `past_days=2` to get yesterday's actual values
+- `past_days=7` (yesterday's actual values, and the 7-day means for the winter shutdown); `forecast_days=2`
 - `timezone=auto`, location from setup (lat/lon picked on map or browser geolocation)
 
 Note: Open-Meteo's free API is for non-commercial use. A commercial product needs their paid API plan or a self-hosted Open-Meteo instance. To be decided before sale.
@@ -98,6 +98,17 @@ For users who set durations by hand: `factor = ET₀_forecast_today / ET₀_refe
 | Manual rain delay | N days |
 
 Each skip/adjust is logged with the reason and shown on the dashboard and OLED.
+
+### Winter shutdown (seasonal)
+
+No scheduled irrigation in the cold season. Climate-based by default, so it works at any latitude without dates:
+
+- Once a day, the 7-day mean of the daily high and of ET₀ are compared with thresholds (defaults 15 °C and 1.0 mm/day). Below either → shut down.
+- Resume needs the mean high ≥ threshold + margin (default +3 °C) and ET₀ ≥ its threshold on N days in a row (default 3). The gap and the day count stop it flapping in spring and autumn.
+- Optional date mode: a `MM-DD` window for the northern hemisphere, shifted by 6 months automatically for a southern latitude. Or off.
+- Skipped runs are logged with reason `season_off`; the dashboard shows a banner; MQTT `state.season.dormant` and a Home Assistant binary sensor expose it. Manual runs still work.
+
+Parameters: web UI Settings → Winter shutdown, or MQTT `cmd/config/system` (`dormancy`), see [MQTT.md](MQTT.md).
 
 ### Local sensors
 

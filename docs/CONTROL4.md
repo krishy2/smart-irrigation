@@ -2,14 +2,14 @@
 
 > **Status (2026-12-12):** implemented in [`control4/`](../control4/README.md) as `cp_mqtt_irrigation.c4z`. It does not carry its own MQTT client: it uses the **MQTT Broker** driver (`cp_mqtt_broker.c4z`) from [krishy2/control4-mqtt](https://github.com/krishy2/control4-mqtt), which has a built-in broker on the controller (port 3883) or connects to an external one. Mode "Smart Irrigation device" parametrizes the device per [MQTT.md](MQTT.md); mode "Tasmota relays" drives a stock-Tasmota board. Once tested, the driver moves into control4-mqtt. The sections below are the original design notes.
 
-Optional integration for the ESP32 controller. DriverWorks (Lua) driver, packaged as `.c4z`. Transport: **MQTT only**, per Chris's decision. There is no HTTP or WebSocket fallback. (The Tasmota Sonoff has its own separate driver track.)
+Optional integration for the ESP32 controller and the Sonoff 4CH R2 firmware (same MQTT topics). DriverWorks (Lua) driver, packaged as `.c4z`. Transport: **MQTT only**, per Chris's decision. There is no HTTP or WebSocket fallback. A Sonoff still on stock Tasmota is driven in the driver's Tasmota-relays mode.
 
 ## Transport
 
 ### MQTT
 
 - DriverWorks has no built-in MQTT API that I could find documented. The driver implements a small MQTT 3.1.1 client in Lua over the DriverWorks TCP API (`C4:CreateTCPClient`), the same approach used by existing third-party Control4 MQTT drivers. Those drivers require **Control4 OS 3.3 or later**; we target the same minimum. To verify against the DriverWorks SDK at the start of the driver phase.
-- **Which broker?** Default: the irrigation controller runs a small embedded broker (Espressif's `mosquitto` component for ESP-IDF) on the LAN, so the dealer needs no extra server. If the client already has a broker (Home Assistant etc.), the driver and the controller both point to it instead.
+- **Which broker?** On the Sonoff: an existing LAN broker (e.g. the Control4 MQTT Broker driver); it has no embedded broker. On the ESP32, default: the irrigation controller runs a small embedded broker (Espressif's `mosquitto` component for ESP-IDF) on the LAN, so the dealer needs no extra server. If the client already has a broker (Home Assistant etc.), the driver and the controller both point to it instead.
 - Plain MQTT on port 1883 inside the LAN, username/password per integration. TLS on the Control4 side is not assumed (support in third-party drivers is absent; DriverWorks TLS socket support to verify).
 - Topics and payloads: [MQTT.md](MQTT.md). The driver subscribes to `state`, `zone/+/state`, `sensors`, `weather`, `event` and publishes on `cmd/…`.
 

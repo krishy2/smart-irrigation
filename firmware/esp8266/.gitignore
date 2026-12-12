@@ -1,0 +1,4 @@
+.deps/
+build/
+irrigation/www.h
+local_config.h

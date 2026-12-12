@@ -21,14 +21,15 @@ A weather-aware irrigation controller sold to clients in 4-zone and 8-zone varia
 |---|---|---|---|
 | **ESP32 controller** (4 / 8 zones) | The product | Custom, ESP-IDF (C) | Board TBD. Tasmota rejected: GPL licence conflicts with closed product firmware. |
 | **Web UI** | Local and remote UI | Preact + Vite SPA, gzipped into firmware | One codebase for device, cloud and Control4 WebView. |
+| **Sonoff 4CH R2** | LAN-only variant, 4 zones | Custom, Arduino ESP8266 core (C/C++) | Same engine, UI and MQTT topics. No TLS, no cloud. |
 | **Control4 driver** | C4 integration | DriverWorks (Lua) `.c4z` | MQTT transport only, native controls plus WebView for the editor. |
 | **Cloud relay** | Remote access, fleet OTA | MQTT broker + small backend | Optional per client. |
 
 The irrigation logic lives in a **portable C library** (`core/`) with no ESP-IDF dependency, so it is unit-tested and simulated on a PC before it touches hardware.
 
-### Out of scope: Sonoff 4CH R2
+### Sonoff 4CH R2 (LAN-only variant)
 
-Chris's Sonoff 4CH R2 (ESP8285, 1 MB) stays on stock Tasmota as a plain relay board, with its own Control4 integration handled in a separate track. It does not run this firmware. Why the ESP8285 cannot be the product: [ESP8285_ASSESSMENT.md](ESP8285_ASSESSMENT.md).
+Chris's Sonoff 4CH R2 (ESP8285, 1 MB) runs our own firmware ([firmware/esp8266](../firmware/esp8266/README.md)), built on the Arduino ESP8266 core with the same `core/` engine, web UI and MQTT topics. Trade-offs accepted by Chris: LAN only, no TLS anywhere (Open-Meteo over plain HTTP, plain MQTT), no cloud/remote access, no secure boot. 4 outputs. OTA in one step with gzipped images, or in two steps through a minimal image. Installable over the air from Tasmota. Limits and measured sizes: [ESP8285_ASSESSMENT.md](ESP8285_ASSESSMENT.md).
 
 ## 3. Block diagram
 
