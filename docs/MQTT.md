@@ -1,48 +1,190 @@
-# MQTT interface
+# MQTT interface (v1)
 
-MQTT is mandatory and always available. The device has two independent MQTT clients with the same topic layout:
+MQTT is the only integration transport (Control4, Home Assistant, Node-RED, BMS …). There is no HTTP or WebSocket fallback for integrations; the HTTP API only serves the device's own web UI.
 
-- **Local**: user's broker (Home Assistant, Node-RED, BMS…). Configured in the web UI. Optional TLS, username/password.
-- **Cloud**: the relay broker (see [REMOTE_ACCESS.md](REMOTE_ACCESS.md)). mTLS, device certificate.
+The irrigation logic (schedules, sequences, weather adjustment, safety) runs **in the device**. An integration such as Control4 **parametrizes** the device over MQTT (zones, programs/sequences, location, limits, skip rules) and sends live commands. The device keeps watering on its own when the integration or the broker is offline.
 
-Payloads are JSON (UTF-8). Base topic default: `irrig/<device_id>` (configurable for local).
+The same topics and payloads are implemented by every firmware:
+
+| Firmware | Model in `info` | Notes |
+|---|---|---|
+| ESP32 (`firmware/esp32`) | `IRR-4`, `IRR-8`, … | Plain MQTT on the LAN; the cloud client (mTLS) uses the same layout. |
+| Sonoff 4CH R2, ESP8285 (`firmware/esp8266`) | `SONOFF-4CH` | LAN only, plain MQTT (no TLS), 4 outputs. |
+
+The command and config handling is shared C code in [`core/src/api.c`](../core/src/api.c), so both firmwares behave identically.
+
+## Conventions
+
+- Base topic `irrig/<id>`, where `<id>` is the last 3 bytes of the Wi-Fi MAC in lower-case hex (e.g. `irrig/a1b2c3`). Configurable in the web UI (MQTT settings).
+- Payloads are UTF-8 JSON. Maximum command payload: **4096 bytes** (all models). Larger messages are dropped.
+- Device → broker messages are published with QoS 1. Subscribe with QoS 0 or 1.
+- Commands must be published **non-retained**. The device ignores retained messages on `cmd/…` (so a stale retained command never replays after a reboot).
+- Every command may carry an optional `"req"` string (≤ 31 chars). Config commands echo it in `config/result`.
+- Ids: zones `1..n_zones`, programs `1..16` (`1..8` on the Sonoff). Weekdays `0 = Sunday … 6 = Saturday`. Durations are in seconds unless the field name says otherwise.
 
 ## State (device → broker, retained)
 
 | Topic | Payload |
 |---|---|
 | `irrig/<id>/status` | `online` / `offline` (LWT) |
-| `irrig/<id>/state` | `{ "mode":"auto|off|rain_delay", "running":{ "program":1, "zone":3, "remaining":312 }, "rain_delay_until":null, "next_run":"2026-12-13T05:30:00+01:00" }` |
-| `irrig/<id>/zone/<n>/state` | `{ "on":true, "remaining":312, "source":"program|manual|mqtt|c4" }` |
-| `irrig/<id>/sensors` | `{ "rain":false, "flow_lpm":12.4, "temp":18.2, "pressure":1013.1, "soil":{ "2":34 } }` |
-| `irrig/<id>/weather` | `{ "et0":4.1, "rain_fc":0.0, "factor":0.92, "skip":null }` |
-| `irrig/<id>/info` | `{ "model":"IRR-8", "fw":"0.1.0", "ip":"…", "zones":8 }` |
+| `irrig/<id>/info` | `{ "model":"SONOFF-4CH", "fw":"0.1.0", "ip":"192.168.1.50", "zones":4, "outputs":4, "api":1, "limits":{ "zones":4, "programs":8, "steps":16, "starts":6, "payload":4096 } }` |
+| `irrig/<id>/state` | `{ "mode":"auto|off|rain_delay", "rain_delay_until":null, "running":{ "phase":"idle|lead|run|pause", "zone":3, "program":1, "remaining":312, "queue_remaining":900 }, "master_on":false, "next_run":{ "at":"2026-12-13T05:30", "program":1 }, "zones":[…], "sensors":{…}, "last_skip":null, "time_valid":true, "local_time":"2026-12-12T14:02" }` |
+| `irrig/<id>/zone/<n>/state` | `{ "id":3, "on":true, "remaining":312, "deficit":4.2 }` |
+| `irrig/<id>/sensors` | `{ "rain":false }` (`null` when no rain input is configured) |
+| `irrig/<id>/weather` | `{ "et0":4.1, "rain_fc":0.0, "factor":92, "skip":null }` (`factor` in %) |
 
 ## Events (device → broker, not retained)
 
-`irrig/<id>/event` : `{ "type":"zone_start|zone_stop|program_start|program_end|skip|alarm", "zone":3, "program":1, "reason":"rain_sensor", "volume_l":120, "ts":"…" }`
+`irrig/<id>/event`: `{ "type":"zone_start|zone_stop|program_start|program_end|skip|safety_stop", "zone":3, "program":1, "source":"schedule|manual|remote", "reason":"rain_forecast", "seconds":600, "ts":1765540800 }`
 
-## Commands (broker → device)
+`reason` is only present for `skip`. `seconds` is the actual run time for `zone_stop` and the planned total for `program_start`. `ts` is UTC epoch seconds.
+
+## Live commands (broker → device)
+
+| Topic | Payload | Effect |
+|---|---|---|
+| `cmd/zone/<n>` | `{ "action":"on", "duration":600 }` / `{ "action":"off" }` | Run / stop one zone. `duration` defaults to the device's manual default (10 min). Also accepted: `ON`, `OFF`, or a bare number of **minutes**. |
+| `cmd/program/<n>` | `{ "action":"run", "adjust":true }` / `{ "action":"stop" }` | Run a program now (`adjust:false` = base durations, no weather scaling). `stop` stops all watering. |
+| `cmd/stop_all` | `{}` | Stop everything, clear the queue. |
+| `cmd/skip` | `{}` | Skip to the next zone of the running queue. |
+| `cmd/mode` | `{ "mode":"auto" }` / `{ "mode":"off" }` | `off` stops watering and blocks schedules. |
+| `cmd/rain_delay` | `{ "days":2 }` | Skip scheduled runs for N days (0 cancels, max 30). |
+| `cmd/sensor/rain` | `{ "wet":true, "ttl":3600 }` | External rain sensor (e.g. a Control4 contact). Wet blocks scheduled runs when the `rain_sensor` skip rule is on. `ttl` seconds, 0 = until changed. The value is combined (OR) with a wired rain input. Not persisted across reboots. |
+| `cmd/weather/refresh` | `{}` | Fetch the forecast now. |
+
+All topics are relative to `irrig/<id>/`.
+
+## Configuration (parametrization)
+
+### Published by the device (retained)
+
+Published after connecting, after every change (from MQTT or the web UI) and on `cmd/config/get`.
 
 | Topic | Payload |
 |---|---|
-| `irrig/<id>/cmd/zone/<n>` | `{ "action":"on", "duration":600 }` / `{ "action":"off" }` |
-| `irrig/<id>/cmd/program/<n>` | `{ "action":"run" }` / `{ "action":"stop" }` |
-| `irrig/<id>/cmd/stop_all` | `{}` |
-| `irrig/<id>/cmd/mode` | `{ "mode":"auto|off" }` |
-| `irrig/<id>/cmd/rain_delay` | `{ "days":2 }` (0 cancels) |
+| `config/rev` | Revision number, e.g. `17`. Increments on every config change. An integration caches the config and re-reads only when this changes. |
+| `config/zones` | Array of zone objects |
+| `config/programs` | Array of program ids, e.g. `[1,2,5]` |
+| `config/program/<n>` | Program object. A deleted program's topic is cleared (empty retained message). |
+| `config/system` | System object |
+| `config/location` | Location object |
 
-Simple payloads `ON` / `OFF` / a number of minutes are also accepted on `cmd/zone/<n>` for basic systems.
+### Commands (broker → device)
 
-## RPC (cloud remote UI)
+| Topic | Payload | Effect |
+|---|---|---|
+| `cmd/config/zone/<n>` | Partial zone object | Merge into zone `n` (must exist). |
+| `cmd/config/zones` | Array of zone objects | Replace the zone list (count 1..outputs). Array index `i` becomes zone id `i+1`. Stops running watering. |
+| `cmd/config/program/<n>` | Partial program object | Merge into program `n`; creates it from defaults if it does not exist. |
+| `cmd/config/program/<n>` | `{ "delete":true }` | Delete program `n`. |
+| `cmd/config/system` | Partial system object | Merge. |
+| `cmd/config/location` | Partial location object | Merge. Refreshes the weather. |
+| `cmd/config/get` | `{}` | Re-publish all `config/…` topics. |
 
-The remote web UI calls the same handlers as the HTTP API through request/response topics:
+"Partial" means missing fields keep their current value. Arrays (`starts`, `steps`, `monthly`, `days.weekdays`) are replaced as a whole when present.
 
-- request: `irrig/<id>/rpc/req` `{ "id":"uuid", "method":"GET", "path":"/api/programs", "body":… }`
-- response: `irrig/<id>/rpc/res/<client>` `{ "id":"uuid", "status":200, "body":… }`
+Every change is validated against the complete configuration before it is applied. An invalid change is rejected and nothing is modified. Changes are saved to flash immediately.
 
-Only enabled on the cloud client. Broker ACLs restrict each user to their own devices.
+Result (device → broker, not retained) on `config/result`:
+
+```json
+{ "req":"c4-17", "ok":true,  "target":"program/2", "rev":18 }
+{ "req":"c4-18", "ok":false, "target":"program/2", "error":"step duration out of range" }
+```
+
+Program edits do not interrupt watering that is already running; they apply from the next start. Changing the zone list (`cmd/config/zones`) or a zone's `output` stops all watering first.
+
+Not configurable over MQTT, by design (lock-out risk): Wi-Fi, MQTT broker settings, admin password, OTA. Those are set in the web UI.
+
+### Zone object
+
+```json
+{ "id":1, "enabled":true, "name":"Front lawn", "output":0, "use_master":false,
+  "type":"lawn", "kc":0.8, "precip_rate":12, "efficiency":0.75, "taw":25, "mad":0.5,
+  "max_cycle":0, "min_soak":0, "flow_expected":0 }
+```
+
+| Field | Meaning |
+|---|---|
+| `output` | Relay index, 0-based (Sonoff: 0..3) |
+| `use_master` | Switch the master valve/pump output with this zone |
+| `type` | `lawn`, `shrubs`, `trees`, `drip`, `vegetables`, `custom`. Changing the type resets the agronomic defaults below (sent fields still win). |
+| `kc` | Crop coefficient |
+| `precip_rate` | Emitter application rate, mm/h |
+| `efficiency` | Irrigation efficiency, 0.3..1.0 |
+| `taw`, `mad` | Root-zone total available water (mm) and allowed depletion (0..1), water-balance mode |
+| `max_cycle`, `min_soak` | Cycle/soak in seconds (0 = off) |
+| `flow_expected` | l/min, 0 = unknown (flow alarm, ESP32 only) |
+
+### Program (sequence) object
+
+```json
+{ "id":1, "enabled":true, "name":"Morning",
+  "starts":[ { "type":"fixed", "minute":330 }, { "type":"sunset", "minute":-30 } ],
+  "days":{ "mode":"weekdays", "weekdays":[1,3,5], "interval":2, "anchor":"2026-12-01" },
+  "season":{ "from":"03-01", "to":"10-31" },
+  "monthly":[100,100,100,100,100,100,100,100,100,100,100,100],
+  "steps":[ { "zone":1, "duration":600, "max_cycle":0, "min_soak":0 },
+            { "zone":3, "duration":300 } ],
+  "zone_delay":10, "adjust":"water_balance", "overlap":"queue" }
+```
+
+| Field | Meaning |
+|---|---|
+| `starts` | Up to 6. `fixed`: `minute` of day (330 = 05:30). `sunrise` / `sunset`: offset in minutes (needs the weather/location). |
+| `days.mode` | `weekdays` (uses `weekdays`), `interval` (every `interval` days from `anchor`), `odd`, `even` |
+| `season` | Active date range `MM-DD`, or `null` for all year |
+| `monthly` | 12 manual percentages (0..250), applied on top of the weather factor |
+| `steps` | The sequence, in order. Up to 32 (16 on the Sonoff). A zone may appear more than once. `max_cycle`/`min_soak` 0 = use the zone's value. `duration` ≤ `system.max_zone_runtime`. |
+| `zone_delay` | Seconds between zones |
+| `adjust` | `off`, `percent` (ET₀ / `et0_reference`), `water_balance` (per-zone FAO-56 bucket) |
+| `overlap` | `queue` (append behind a running program) or `skip` |
+
+### System object
+
+```json
+{ "master":{ "enabled":false, "output":3, "lead":2, "lag":5 },
+  "skip":{ "rain_sensor":true, "rain_forecast_mm":3, "rain_forecast_prob":60, "rain_past_mm":5,
+           "freeze":true, "freeze_c":2, "wind":false, "wind_kmh":35 },
+  "max_zone_runtime":7200, "et0_reference":6, "max_adjust_pct":200, "manual_default_min":10 }
+```
+
+| Field | Meaning |
+|---|---|
+| `master` | Master valve / pump output, seconds on before (`lead`) and after (`lag`) a zone |
+| `skip` | Skip rules. Rain forecast skips when ≥ `rain_forecast_mm` with probability ≥ `rain_forecast_prob` % (0 = ignore probability). Open-Meteo is model data only (no radar), so `cmd/sensor/rain` is the way to feed a real rain sensor. |
+| `max_zone_runtime` | Software cap per zone run, seconds (60..14400). The output layer additionally enforces a fixed hardware cap that MQTT cannot change (Sonoff: 4 h). |
+| `et0_reference` | Typical peak-season ET₀ (mm/day) for `percent` mode |
+| `max_adjust_pct` | Upper clamp of the weather factor in `percent` mode |
+| `manual_default_min` | Default duration for `cmd/zone/<n>` without `duration` |
+
+### Location object
+
+```json
+{ "lat":32.8872, "lon":13.1913, "location_name":"Tripoli", "weather_enabled":true,
+  "tz_auto":true, "utc_offset":7200, "tz_name":"Africa/Tripoli" }
+```
+
+With `tz_auto` the UTC offset is taken from Open-Meteo for the location. Without it, set `utc_offset` (seconds) yourself.
+
+## Typical Control4 flow
+
+1. Subscribe to `irrig/<id>/#`. Retained topics give the current state and the full configuration.
+2. Compare `config/rev` with the cached revision; re-read `config/…` only when it changed.
+3. Edit: publish `cmd/config/program/2` with only the changed fields and a `req` id; wait for `config/result` with the same `req`.
+4. Live control: `cmd/zone/<n>`, `cmd/program/<n>`, `cmd/stop_all`, `cmd/mode`, `cmd/rain_delay`, `cmd/sensor/rain`.
 
 ## Home Assistant discovery
 
-Optional (on by default for local broker). Publishes `homeassistant/…/config` for: one `valve` (or `switch`) per zone, `switch` for auto mode, `number` for rain delay, `binary_sensor` rain, `sensor` flow/temp/pressure/ET₀/factor, `button` stop all.
+Optional (on by default). Publishes `homeassistant/…/config` for one `switch` per zone, sensors for ET₀ and weather factor, next run, the rain sensor (when present) and a `button` for stop all.
+
+## Security
+
+LAN brokers are often unauthenticated (the Control4 MQTT broker driver has no auth and no TLS). Anyone who can publish to the broker can control and reconfigure the device. Use broker credentials and ACLs where the broker supports them. The Sonoff firmware supports plain MQTT only (no TLS).
+
+## Cloud RPC (ESP32 only)
+
+The cloud web UI calls the HTTP handlers through request/response topics on the cloud client only:
+
+- request: `irrig/<id>/rpc/req` `{ "id":"uuid", "method":"GET", "path":"/api/programs", "body":… }`
+- response: `irrig/<id>/rpc/res/<client>` `{ "id":"uuid", "status":200, "body":… }`
