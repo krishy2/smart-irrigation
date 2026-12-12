@@ -78,6 +78,7 @@ local VARIABLES = {
   { name = "RAIN_DELAY", type = "BOOL", default = "0" },
   { name = "WEATHER_ADJUST_PERCENT", type = "NUMBER", default = "100" },
   { name = "WEATHER_SKIP", type = "BOOL", default = "0" },
+  { name = "WINTER_SHUTDOWN", type = "BOOL", default = "0" },
 }
 for z = 1, Irrigation.MAX_ZONES do
   VARIABLES[#VARIABLES + 1] = { name = "ZONE_" .. z .. "_ON", type = "BOOL", default = "0" }
@@ -279,7 +280,21 @@ local TASMOTA_ONLY = {
   "Weather Today",
   "Weather Updated",
 }
-local DEVICE_ONLY = { "Device Topic", "Device Info", "Last Config Result", "Weather Mode" }
+local DEVICE_ONLY = {
+  "Device Topic",
+  "Device Info",
+  "Last Config Result",
+  "Weather Mode",
+  "Winter Shutdown Settings",
+  "Season",
+  "Winter Shutdown",
+  "Shutdown Max Temp C",
+  "Shutdown ET0 mm",
+  "Shutdown Margin C",
+  "Shutdown Resume Days",
+  "Shutdown From",
+  "Shutdown To",
+}
 
 function updateVisibility()
   local dev = isDevice()
@@ -979,6 +994,8 @@ refreshDeviceStatus = function()
   setVariable("RAIN_DELAY", b(device:rainDelayUntil() ~= nil))
   setVariable("WEATHER_ADJUST_PERCENT", device:weatherFactor() or 100)
   setVariable("WEATHER_SKIP", b(device:weatherSkip()))
+  setVariable("WINTER_SHUTDOWN", b(device:dormant()))
+  UpdateProperty("Season", device:seasonText())
   for z = 1, Irrigation.MAX_ZONES do
     setVariable("ZONE_" .. z .. "_ON", b(device.zones[z] ~= nil and device.zones[z].on))
   end
@@ -1040,6 +1057,13 @@ local function pushSystem()
       maxPercent = tonumber(prop("Max Adjustment Percent")),
       rainSkipMm = tonumber(prop("Rain Skip mm")),
       freezeC = tonumber(prop("Freeze Skip C")),
+      dormancyMode = (prop("Winter Shutdown") ~= "" and prop("Winter Shutdown") or "Climate"):lower(),
+      dormancyTmax = prop("Shutdown Max Temp C"),
+      dormancyEt0 = prop("Shutdown ET0 mm"),
+      dormancyMargin = prop("Shutdown Margin C"),
+      dormancyResumeDays = prop("Shutdown Resume Days"),
+      dormancyFrom = prop("Shutdown From"),
+      dormancyTo = prop("Shutdown To"),
     })
   )
 end
@@ -1145,6 +1169,13 @@ for _, name in ipairs({
   "Max Adjustment Percent",
   "Rain Skip mm",
   "Freeze Skip C",
+  "Winter Shutdown",
+  "Shutdown Max Temp C",
+  "Shutdown ET0 mm",
+  "Shutdown Margin C",
+  "Shutdown Resume Days",
+  "Shutdown From",
+  "Shutdown To",
 }) do
   wrap(name, pushSystem)
 end

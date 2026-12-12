@@ -218,7 +218,28 @@ function Device.systemPayload(s)
   local maxRun = math.floor((tonumber(s.maxRunMinutes) or 60) * 60)
   maxRun = math.max(60, math.min(14400, maxRun))
   local freeze = tonumber(s.freezeC)
+  local dormancy = nil
+  if s.dormancyMode ~= nil then
+    local function clampNum(v, lo, hi, def)
+      v = tonumber(v) or def
+      return math.max(lo, math.min(hi, v))
+    end
+    dormancy = {
+      mode = s.dormancyMode,
+      tmax_c = clampNum(s.dormancyTmax, -10, 40, 15),
+      et0_mm = clampNum(s.dormancyEt0, 0, 10, 1),
+      margin_c = clampNum(s.dormancyMargin, 0, 15, 3),
+      resume_days = math.floor(clampNum(s.dormancyResumeDays, 1, 30, 3)),
+    }
+    if tostring(s.dormancyFrom or ""):match("^%d%d%-%d%d$") then
+      dormancy.from = s.dormancyFrom
+    end
+    if tostring(s.dormancyTo or ""):match("^%d%d%-%d%d$") then
+      dormancy.to = s.dormancyTo
+    end
+  end
   return {
+    dormancy = dormancy,
     max_zone_runtime = maxRun,
     et0_reference = tonumber(s.referenceEt0) or 5,
     max_adjust_pct = tonumber(s.maxPercent) or 150,
@@ -546,6 +567,29 @@ function Device:weatherFactor()
   return type(w) == "table" and tonumber(w.factor) or nil
 end
 
+--- Winter shutdown active (state.season.dormant), nil when unknown.
+function Device:dormant()
+  local s = self.state
+  if type(s) == "table" and type(s.season) == "table" and not isNull(s.season.dormant) then
+    return s.season.dormant == true
+  end
+  return nil
+end
+
+function Device:seasonText()
+  local s = self.state
+  if type(s) ~= "table" or type(s.season) ~= "table" then
+    return ""
+  end
+  local se = s.season
+  return string.format(
+    "%s, 7-day high %s C, ET0 %s mm",
+    se.dormant and "Winter shutdown" or "Active",
+    tostring(se.tmax7 or "?"),
+    tostring(se.et07 or "?")
+  )
+end
+
 function Device:weatherSkip()
   local w = self.weather
   return type(w) == "table" and not isNull(w.skip) and w.skip ~= false and w.skip ~= nil
@@ -624,6 +668,23 @@ function Device:importProperties()
         props["Rain Skip mm"] = tostring(s.skip.rain_forecast_mm)
       end
       props["Freeze Skip C"] = s.skip.freeze and tostring(s.skip.freeze_c or 2) or ""
+    end
+    local d = s.dormancy
+    if type(d) == "table" then
+      local modes = { off = "Off", climate = "Climate", dates = "Dates" }
+      props["Winter Shutdown"] = modes[d.mode] or "Climate"
+      for key, name in pairs({
+        tmax_c = "Shutdown Max Temp C",
+        et0_mm = "Shutdown ET0 mm",
+        margin_c = "Shutdown Margin C",
+        resume_days = "Shutdown Resume Days",
+        from = "Shutdown From",
+        to = "Shutdown To",
+      }) do
+        if d[key] ~= nil and not isNull(d[key]) then
+          props[name] = tostring(d[key])
+        end
+      end
     end
   end
   local l = self.config.location

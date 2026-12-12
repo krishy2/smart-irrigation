@@ -73,6 +73,24 @@ T.eq("system payload", sys, {
   max_adjust_pct = 200,
   skip = { rain_forecast_mm = 3, freeze = true, freeze_c = 2 },
 })
+local dorm = Device.systemPayload({
+  dormancyMode = "climate",
+  dormancyTmax = "50",
+  dormancyEt0 = "1.0",
+  dormancyMargin = "3",
+  dormancyResumeDays = "3",
+  dormancyFrom = "11-01",
+  dormancyTo = "bad",
+}).dormancy
+T.eq("dormancy payload, clamped, bad date left out", dorm, {
+  mode = "climate",
+  tmax_c = 40,
+  et0_mm = 1,
+  margin_c = 3,
+  resume_days = 3,
+  from = "11-01",
+})
+T.eq("no dormancy unless asked", Device.systemPayload({}).dormancy, nil)
 T.eq("max run capped at 4 h", Device.systemPayload({ maxRunMinutes = 1000 }).max_zone_runtime, 14400)
 T.eq("freeze off when empty", Device.systemPayload({}).skip.freeze, false)
 T.eq("location", Device.locationPayload({ lat = "32.88", lon = "13.19", enabled = true }), {
@@ -138,6 +156,12 @@ d:onMessage("irrig/a1b2c3/zone/3/state", '{"id":3,"on":false,"remaining":0}')
 d:onMessage("irrig/a1b2c3/state", '{"mode":"rain_delay","rain_delay_until":"2026-12-14","running":{"phase":"idle"}}')
 T.eq("idle", d:isWatering(), false)
 T.eq("rain delay", d:rainDelayUntil(), "2026-12-14")
+d:onMessage(
+  "irrig/a1b2c3/state",
+  '{"mode":"auto","running":{"phase":"idle"},"season":{"dormant":true,"tmax7":11.2,"et07":0.8}}'
+)
+T.eq("winter shutdown", d:dormant(), true)
+T.contains("season text", d:seasonText(), "Winter shutdown, 7-day high 11.2 C")
 d:onMessage("irrig/a1b2c3/weather", '{"et0":4.1,"rain_fc":0.0,"factor":92,"skip":null}')
 T.eq("weather factor", { d:weatherFactor(), d:weatherSkip() }, { 92, false })
 d:onMessage("irrig/a1b2c3/event", '{"type":"zone_start","zone":2,"source":"schedule"}')
@@ -168,7 +192,8 @@ d:onMessage(
 )
 d:onMessage(
   "irrig/a1b2c3/config/system",
-  '{"max_zone_runtime":7200,"et0_reference":6,"skip":{"freeze":false,"rain_forecast_mm":3}}'
+  '{"max_zone_runtime":7200,"et0_reference":6,"skip":{"freeze":false,"rain_forecast_mm":3},'
+    .. '"dormancy":{"mode":"dates","tmax_c":15,"et0_mm":1.0,"margin_c":3,"resume_days":3,"from":"11-15","to":"03-01"}}'
 )
 d:onMessage("irrig/a1b2c3/config/location", '{"lat":32.8872,"lon":13.1913,"weather_enabled":true}')
 local props = d:importProperties()
@@ -184,6 +209,11 @@ T.eq("program 2", {
 T.eq("missing program disabled", props["Program 1 Enabled"], "No")
 T.eq("max run", props["Max Run Minutes"], "120")
 T.eq("freeze off -> empty", props["Freeze Skip C"], "")
+T.eq(
+  "dormancy imported",
+  { props["Winter Shutdown"], props["Shutdown From"], props["Shutdown To"] },
+  { "Dates", "11-15", "03-01" }
+)
 T.eq("location", { props["Latitude"], props["Weather Enabled"] }, { "32.8872", "Yes" })
 
 -------------------------------------------------------------------------------

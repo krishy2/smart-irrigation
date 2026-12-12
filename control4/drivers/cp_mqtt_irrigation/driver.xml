@@ -527,6 +527,65 @@
         <description>Skip programs when today's minimum is below this. Empty = never</description>
       </property>
       <property>
+        <name>Winter Shutdown Settings</name>
+        <type>LABEL</type>
+        <default>Winter Shutdown</default>
+      </property>
+      <property>
+        <name>Season</name>
+        <type>STRING</type>
+        <default/>
+        <readonly>true</readonly>
+        <description>Smart Irrigation device: winter shutdown state and 7-day means</description>
+      </property>
+      <property>
+        <name>Winter Shutdown</name>
+        <type>LIST</type>
+        <default>Climate</default>
+        <items>
+          <item>Climate</item>
+          <item>Dates</item>
+          <item>Off</item>
+        </items>
+        <description>Climate: from the last 7 days of weather. Dates: between From and To (shifted 6 months south of the equator). Off: never</description>
+      </property>
+      <property>
+        <name>Shutdown Max Temp C</name>
+        <type>STRING</type>
+        <default>15</default>
+        <description>Climate: shut down when the 7-day mean high is below this (-10..40)</description>
+      </property>
+      <property>
+        <name>Shutdown ET0 mm</name>
+        <type>STRING</type>
+        <default>1.0</default>
+        <description>Climate: or when the 7-day mean ET0 is below this (0..10, 0 = ignore)</description>
+      </property>
+      <property>
+        <name>Shutdown Margin C</name>
+        <type>STRING</type>
+        <default>3</default>
+        <description>Climate: resume at Max Temp + this (0..15)</description>
+      </property>
+      <property>
+        <name>Shutdown Resume Days</name>
+        <type>STRING</type>
+        <default>3</default>
+        <description>Climate: days in a row above the thresholds before resuming (1..30)</description>
+      </property>
+      <property>
+        <name>Shutdown From</name>
+        <type>STRING</type>
+        <default>11-01</default>
+        <description>Dates: MM-DD</description>
+      </property>
+      <property>
+        <name>Shutdown To</name>
+        <type>STRING</type>
+        <default>02-28</default>
+        <description>Dates: MM-DD</description>
+      </property>
+      <property>
         <name>Weather Today</name>
         <type>STRING</type>
         <default/>

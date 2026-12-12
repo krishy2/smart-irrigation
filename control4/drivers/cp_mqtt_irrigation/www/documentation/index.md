@@ -80,7 +80,9 @@ MQTT. It has two modes (**Controller** property):
 ## Smart Irrigation Device Setup
 
 1. In the device's web page, point MQTT at the broker (built-in broker: the
-   controller's IP, port `3883`) and note its base topic (`irrig/<id>`).
+   controller's IP, port `3883`) and note its base topic (`irrig/<id>`). The
+   Sonoff firmware has no broker of its own, so it always needs this one or an
+   external one.
 1. Set **Device Topic** to that base topic (the id alone also works).
 1. The first time the device is seen, the driver **imports** its settings into
    the properties (zones, programs 1-4, limits, skip rules, location). From
@@ -100,6 +102,13 @@ In this mode:
   has its own fixed hardware cap.
 - **Weather Mode**: `Percent` (ET0 / Reference ET0) or `Water Balance`
   (per-zone FAO-56 soil bucket, set up per zone in the device's web page).
+- **Winter Shutdown** stops scheduled watering in the cold season (manual runs
+  still work). `Climate` (default): shut down when the 7-day mean high is below
+  **Shutdown Max Temp C** or the 7-day mean ET0 is below **Shutdown ET0 mm**
+  (0 = ignore); resume when the high is at least Max Temp + **Shutdown Margin
+  C** and ET0 is above its limit, on **Shutdown Resume Days** days in a row.
+  `Dates`: between **Shutdown From** and **Shutdown To** (`MM-DD`), shifted 6
+  months south of the equator. `Off`: never. **Season** shows the state.
 - The Tasmota-only properties are hidden.
 
 ## Tasmota Setup
@@ -220,12 +229,14 @@ The forecast comes from [Open-Meteo](https://open-meteo.com) every 3 hours.
 ### Events
 
 Zone Started, Zone Stopped, Program Started, Program Finished, Program Skipped,
-Device Online, Device Offline, Safety Stop (Smart Irrigation device).
+Device Online, Device Offline, Safety Stop (Smart Irrigation device). A
+program skipped by the winter shutdown fires Program Skipped.
 
 ### Variables
 
 `WATERING`, `ACTIVE_ZONES`, `CURRENT_PROGRAM`, `REMAINING_SECONDS`,
 `DEVICE_ONLINE`, `RAIN_DELAY`, `WEATHER_ADJUST_PERCENT`, `WEATHER_SKIP`,
+`WINTER_SHUTDOWN` (Smart Irrigation device),
 `LAST_ZONE` (the zone of the last Zone Started or Stopped event) and `ZONE_1_ON`
 ... `ZONE_8_ON`.
 
