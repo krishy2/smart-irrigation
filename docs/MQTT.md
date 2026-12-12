@@ -15,7 +15,7 @@ The command and config handling is shared C code in [`core/src/api.c`](../core/s
 
 ## Conventions
 
-- Base topic `irrig/<id>`, where `<id>` is the last 3 bytes of the Wi-Fi MAC in lower-case hex (e.g. `irrig/a1b2c3`). Configurable in the web UI (MQTT settings).
+- Base topic `evapo/<id>`, where `<id>` is the last 3 bytes of the Wi-Fi MAC in lower-case hex (e.g. `evapo/a1b2c3`). Configurable in the web UI (MQTT settings).
 - Payloads are UTF-8 JSON. Maximum command payload: **4096 bytes** (all models). Larger messages are dropped.
 - Device → broker messages are published with QoS 1 on the ESP32 and QoS 0 on the Sonoff (its small client keeps no outgoing queue). Retained state topics make up for a lost message on the next change or reconnect. Subscribe with QoS 0 or 1.
 - Commands must be published **non-retained**. The device ignores retained messages on `cmd/…` (so a stale retained command never replays after a reboot).
@@ -26,16 +26,16 @@ The command and config handling is shared C code in [`core/src/api.c`](../core/s
 
 | Topic | Payload |
 |---|---|
-| `irrig/<id>/status` | `online` / `offline` (LWT) |
-| `irrig/<id>/info` | `{ "model":"SONOFF-4CH", "fw":"0.1.0", "ip":"192.168.1.50", "zones":4, "outputs":4, "api":1, "limits":{ "zones":4, "programs":8, "steps":16, "starts":6, "payload":4096 } }` |
-| `irrig/<id>/state` | `{ "mode":"auto|off|rain_delay", "rain_delay_until":null, "running":{ "phase":"idle|lead|run|pause", "zone":3, "program":1, "remaining":312, "queue_remaining":900 }, "master_on":false, "next_run":{ "at":"2026-12-13T05:30", "program":1 }, "zones":[…], "sensors":{…}, "last_skip":null, "season":{ "dormant":false, "tmax7":24.3, "et07":4.8 }, "time_valid":true, "local_time":"2026-12-12T14:02" }` |
-| `irrig/<id>/zone/<n>/state` | `{ "id":3, "on":true, "remaining":312, "deficit":4.2 }` |
-| `irrig/<id>/sensors` | `{ "rain":false }` (`null` when no rain input is configured) |
-| `irrig/<id>/weather` | `{ "et0":4.1, "rain_fc":0.0, "factor":92, "skip":null }` (`factor` in %) |
+| `evapo/<id>/status` | `online` / `offline` (LWT) |
+| `evapo/<id>/info` | `{ "model":"SONOFF-4CH", "fw":"0.1.0", "ip":"192.168.1.50", "zones":4, "outputs":4, "api":1, "limits":{ "zones":4, "programs":8, "steps":16, "starts":6, "payload":4096 } }` |
+| `evapo/<id>/state` | `{ "mode":"auto|off|rain_delay", "rain_delay_until":null, "running":{ "phase":"idle|lead|run|pause", "zone":3, "program":1, "remaining":312, "queue_remaining":900 }, "master_on":false, "next_run":{ "at":"2026-12-13T05:30", "program":1 }, "zones":[…], "sensors":{…}, "last_skip":null, "season":{ "dormant":false, "tmax7":24.3, "et07":4.8 }, "time_valid":true, "local_time":"2026-12-12T14:02" }` |
+| `evapo/<id>/zone/<n>/state` | `{ "id":3, "on":true, "remaining":312, "deficit":4.2 }` |
+| `evapo/<id>/sensors` | `{ "rain":false }` (`null` when no rain input is configured) |
+| `evapo/<id>/weather` | `{ "et0":4.1, "rain_fc":0.0, "factor":92, "skip":null }` (`factor` in %) |
 
 ## Events (device → broker, not retained)
 
-`irrig/<id>/event`: `{ "type":"zone_start|zone_stop|program_start|program_end|skip|safety_stop", "zone":3, "program":1, "source":"schedule|manual|remote", "reason":"rain_forecast", "seconds":600, "ts":1765540800 }`
+`evapo/<id>/event`: `{ "type":"zone_start|zone_stop|program_start|program_end|skip|safety_stop", "zone":3, "program":1, "source":"schedule|manual|remote", "reason":"rain_forecast", "seconds":600, "ts":1765540800 }`
 
 `reason` is only present for `skip`: `rain_sensor`, `rain_forecast`, `rain_past`, `freeze`, `wind`, `rain_delay`, `mode_off`, `season` (program date window), `season_off` (winter shutdown), `no_water_needed`, `overlap`.
 
@@ -54,7 +54,7 @@ The command and config handling is shared C code in [`core/src/api.c`](../core/s
 | `cmd/sensor/rain` | `{ "wet":true, "ttl":3600 }` | External rain sensor (e.g. a Control4 contact). Wet blocks scheduled runs when the `rain_sensor` skip rule is on. `ttl` seconds, 0 = until changed. The value is combined (OR) with a wired rain input. Not persisted across reboots. |
 | `cmd/weather/refresh` | `{}` | Fetch the forecast now. |
 
-All topics are relative to `irrig/<id>/`.
+All topics are relative to `evapo/<id>/`.
 
 ## Configuration (parametrization)
 
@@ -186,7 +186,7 @@ With `tz_auto` the UTC offset is taken from Open-Meteo for the location. Without
 
 ## Typical Control4 flow
 
-1. Subscribe to `irrig/<id>/#`. Retained topics give the current state and the full configuration.
+1. Subscribe to `evapo/<id>/#`. Retained topics give the current state and the full configuration.
 2. Compare `config/rev` with the cached revision; re-read `config/…` only when it changed.
 3. Edit: publish `cmd/config/program/2` with only the changed fields and a `req` id; wait for `config/result` with the same `req`.
 4. Live control: `cmd/zone/<n>`, `cmd/program/<n>`, `cmd/stop_all`, `cmd/mode`, `cmd/rain_delay`, `cmd/sensor/rain`.
@@ -203,7 +203,7 @@ LAN brokers are often unauthenticated (the Control4 MQTT broker driver has no au
 
 The cloud web UI calls the HTTP handlers through request/response topics on the cloud client only:
 
-- request: `irrig/<id>/rpc/req` `{ "id":"uuid", "method":"GET", "path":"/api/programs", "body":… }`
-- response: `irrig/<id>/rpc/res/<client>` `{ "id":"uuid", "status":200, "body":… }`
+- request: `evapo/<id>/rpc/req` `{ "id":"uuid", "method":"GET", "path":"/api/programs", "body":… }`
+- response: `evapo/<id>/rpc/res/<client>` `{ "id":"uuid", "status":200, "body":… }`
 
-Planned change for the shared backend: the request carries `"reply":"<user id>/<session>"` and the response goes to `irrig/<id>/rpc/res/<user id>/<session>`, so the broker ACL keeps users of one device from reading each other's replies. Cloud topics and ACLs: [SHARED_BACKEND.md](SHARED_BACKEND.md).
+Planned change for the shared backend: the request carries `"reply":"<user id>/<session>"` and the response goes to `evapo/<id>/rpc/res/<user id>/<session>`, so the broker ACL keeps users of one device from reading each other's replies. Cloud topics and ACLs: [SHARED_BACKEND.md](SHARED_BACKEND.md).

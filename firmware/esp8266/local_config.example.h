@@ -3,7 +3,7 @@
  * Applied once, on the first boot with an empty configuration (new device, factory reset,
  * or migration from Tasmota). Everything is optional.
  *
- * The values end up in plain text inside build/irrigation.bin: do not share that file.
+ * The values end up in plain text inside build/evapo.bin: do not share that file.
  */
 #pragma once
 

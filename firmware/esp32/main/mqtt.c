@@ -88,7 +88,7 @@ void mqtt_publish_state(void)
 static void ha_discovery(void)
 {
     char topic[160], uid[72];
-    const char *id = s_base + (strncmp(s_base, "irrig/", 6) == 0 ? 6 : 0);
+    const char *id = s_base + (strncmp(s_base, "evapo/", 6) == 0 ? 6 : 0);
     app_lock();
     cJSON *dev = cJSON_CreateObject();
     cJSON *ids = cJSON_AddArrayToObject(dev, "identifiers");

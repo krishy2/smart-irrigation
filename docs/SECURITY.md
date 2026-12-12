@@ -49,7 +49,7 @@ Control4 tablets can do the setup too: same wizard, opened in the WebView or a b
 
 ## 6. Cloud
 
-- Device ↔ broker: mTLS, device certificate CN = device ID; ACL limits a device to `irrig/<own id>/#`.
+- Device ↔ broker: mTLS, device certificate CN = device ID; ACL limits a device to `evapo/<own id>/#`.
 - User ↔ broker: JWT, ACL to the claimed devices only.
 - Device can be unclaimed by factory reset or from the account.
 - Backups of config optional (client opt-in).

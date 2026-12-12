@@ -61,11 +61,8 @@ local function deviceId()
   return tostring(C4:GetDeviceID())
 end
 
-local LEGACY_DEVICE_MODE = "Smart Irrigation device" -- name before the Evapo rename
-
 local function isDevice()
-  local c = prop("Controller")
-  return c == DEVICE_MODE or c == LEGACY_DEVICE_MODE
+  return prop("Controller") == DEVICE_MODE
 end
 
 -----------------------------------------------------------------------
@@ -957,7 +954,7 @@ refreshDeviceStatus = function()
   if not brokerConnected then
     status = "Broker disconnected"
   elseif device.base == "" then
-    status = "Set the Device Topic (irrig/<id>)"
+    status = "Set the Device Topic (evapo/<id>)"
   elseif device.online == false then
     status = "Device offline"
   elseif device.online == true then

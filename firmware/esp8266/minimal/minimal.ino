@@ -6,8 +6,8 @@
  * from the Tasmota settings left in flash (when migrating from Tasmota). All relays stay off. Does not touch the LittleFS config, so the full
  * firmware finds its settings again after the second step.
  *
- * Step 1: upload irrigation-minimal.bin from the full firmware (or from Tasmota).
- * Step 2: upload irrigation.bin here.
+ * Step 1: upload evapo-minimal.bin from the full firmware (or from Tasmota).
+ * Step 2: upload evapo.bin here.
  */
 #include <DNSServer.h>
 #include <ESP8266WebServer.h>
@@ -38,7 +38,7 @@ static const char PAGE[] PROGMEM = R"HTML(<!doctype html><html><head><meta name=
 <title>Evapo update</title><style>body{font-family:system-ui,sans-serif;max-width:420px;margin:40px auto;padding:0 16px;color:#123}
 .c{border:1px solid #cdd;border-radius:12px;padding:20px}button{background:#1a7f5a;color:#fff;border:0;border-radius:8px;padding:10px 16px;font-size:15px}
 small{color:#678}</style></head><body><div class=c><h2>Firmware update</h2>
-<p>This is the minimal update image. Upload the full firmware (<b>irrigation.bin</b>) to finish.</p>
+<p>This is the minimal update image. Upload the full firmware (<b>evapo.bin</b>) to finish.</p>
 <form method=POST action=/api/ota enctype=multipart/form-data><input type=file name=fw accept=".bin,.gz" required><br><br>
 <button>Upload and restart</button></form><p><small>Valves stay off until the full firmware runs.</small></p></div></body></html>)HTML";
 

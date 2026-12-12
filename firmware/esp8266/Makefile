@@ -1,7 +1,7 @@
 # Sonoff 4CH R2 (ESP8285, 1 MB) firmware. Arduino ESP8266 core 3.1.2 + makeEspArduino.
 #
 #   make tools        # once: fetch core, toolchain, makeEspArduino, cJSON into .deps/
-#   make              # build/irrigation.bin(.gz) and build/irrigation-minimal.bin(.gz)
+#   make              # build/evapo.bin(.gz) and build/evapo-minimal.bin(.gz)
 #   make flash PORT=/dev/ttyUSB0       # serial flash (full image, erases nothing else)
 #   make sizes        # image sizes against the flash budget
 
@@ -41,19 +41,19 @@ irrigation/www.h: tools/embed.py $(wildcard $(WEBUI_GZ))
 full: irrigation/www.h
 	$(MAKE) -f $(MKESP) $(COMMON) SKETCH=$(CURDIR)/irrigation/irrigation.ino \
 	    EXPAND_LIBS=1 LIBS='$(FW_LIBS)' BUILD_EXTRA_FLAGS='$(FW_FLAGS)' all
-	@cp $(OUT)/obj/irrigation_esp8285/irrigation.bin $(OUT)/irrigation.bin
-	@gzip -9 -n -k -f $(OUT)/irrigation.bin
+	@cp $(OUT)/obj/irrigation_esp8285/irrigation.bin $(OUT)/evapo.bin
+	@gzip -9 -n -k -f $(OUT)/evapo.bin
 
 minimal:
 	$(MAKE) -f $(MKESP) $(COMMON) SKETCH=$(CURDIR)/minimal/minimal.ino all
-	@cp $(OUT)/obj/minimal_esp8285/minimal.bin $(OUT)/irrigation-minimal.bin
-	@gzip -9 -n -k -f $(OUT)/irrigation-minimal.bin
+	@cp $(OUT)/obj/minimal_esp8285/minimal.bin $(OUT)/evapo-minimal.bin
+	@gzip -9 -n -k -f $(OUT)/evapo-minimal.bin
 
 flash: full
 	$(MAKE) -f $(MKESP) $(COMMON) SKETCH=$(CURDIR)/irrigation/irrigation.ino EXPAND_LIBS=1 LIBS='$(FW_LIBS)' BUILD_EXTRA_FLAGS='$(FW_FLAGS)' flash
 
 sizes:
-	@python3 tools/sizes.py $(OUT)/irrigation.bin $(OUT)/irrigation-minimal.bin
+	@python3 tools/sizes.py $(OUT)/evapo.bin $(OUT)/evapo-minimal.bin
 
 clean:
 	rm -rf $(OUT) irrigation/www.h

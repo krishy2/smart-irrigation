@@ -80,7 +80,7 @@ MQTT. It has two modes (**Controller** property):
 ## Evapo Device Setup
 
 1. In the device's web page, point MQTT at the broker (built-in broker: the
-   controller's IP, port `3883`) and note its base topic (`irrig/<id>`). The
+   controller's IP, port `3883`) and note its base topic (`evapo/<id>`). The
    Sonoff firmware has no broker of its own, so it always needs this one or an
    external one.
 1. Set **Device Topic** to that base topic (the id alone also works).
