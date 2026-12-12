@@ -110,6 +110,12 @@ typedef struct {
     irr_sensors_t sensors;
     irr_skip_t last_skip;
     uint8_t last_skip_program;
+
+    /* seasonal shutdown */
+    bool dormant;
+    uint8_t resume_count;
+    int32_t dormancy_day;           /* last day the climate rule was evaluated */
+    bool southern;                  /* southern hemisphere: shift date window by 6 months */
 } irr_engine_t;
 
 typedef struct {
@@ -121,6 +127,7 @@ typedef struct {
     uint32_t zone_remaining;    /* s */
     uint32_t queue_remaining;   /* s, including current */
     bool master_on;
+    bool dormant;
 } irr_status_t;
 
 void irr_engine_init(irr_engine_t *e, const irr_config_t *cfg, const irr_hooks_t *hooks);
@@ -144,6 +151,13 @@ void irr_engine_set_mode(irr_engine_t *e, irr_mode_t mode, const irr_now_t *now)
 void irr_engine_set_rain_delay(irr_engine_t *e, uint8_t days, const irr_now_t *now);
 void irr_engine_set_weather(irr_engine_t *e, const irr_weather_t *w, int32_t for_day);
 void irr_engine_set_sensors(irr_engine_t *e, const irr_sensors_t *s);
+/* Latitude decides the hemisphere for the dormancy date window. */
+void irr_engine_set_latitude(irr_engine_t *e, double lat);
+/* Restore persisted dormancy state after boot. */
+void irr_engine_set_dormancy_state(irr_engine_t *e, bool dormant, uint8_t resume_count, int32_t day);
+
+/* Pure: is MMDD date (month, mday) inside the window from..to (MMDD, may wrap the new year)? */
+bool irr_date_in_window(uint16_t from, uint16_t to, uint8_t month, uint8_t mday);
 
 void irr_engine_status(const irr_engine_t *e, const irr_now_t *now, irr_status_t *st);
 

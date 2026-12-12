@@ -1,0 +1,85 @@
+/*
+ * MQTT command and configuration handling (docs/MQTT.md), shared by all firmwares.
+ *
+ * The firmware strips "<base>/cmd/" from the topic and passes the rest (e.g. "zone/3",
+ * "config/program/2") with the payload. The handler changes the live config/engine and
+ * reports in the result flags what the firmware must persist or publish.
+ */
+#pragma once
+
+#include <stddef.h>
+
+#include "cJSON.h"
+#include "irr/engine.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define IRR_API_VERSION     1
+#define IRR_API_MAX_PAYLOAD 4096
+
+typedef struct {
+    double lat, lon;
+    char name[48];
+    bool weather_enabled;
+    bool tz_auto;
+    int32_t utc_offset_s;
+    char tz_name[48];
+} irr_location_t;
+
+/* Rain sensor fed over MQTT (cmd/sensor/rain). */
+typedef struct {
+    bool wet;
+    uint32_t until_mono;    /* 0 = no expiry */
+} irr_ext_rain_t;
+
+typedef struct {
+    irr_config_t *cfg;              /* live config */
+    irr_config_t *scratch;          /* caller-provided work buffer (large: keep it static) */
+    irr_engine_t *engine;
+    irr_location_t *loc;
+    uint16_t *manual_default_min;
+    irr_ext_rain_t *ext_rain;
+    uint8_t n_outputs;
+    const irr_now_t *now;
+} irr_api_ctx_t;
+
+enum {
+    IRR_API_STATE      = 1 << 0,    /* engine state changed: publish state */
+    IRR_API_CONFIG     = 1 << 1,    /* config changed: bump rev, save config, publish config topics */
+    IRR_API_SETTINGS   = 1 << 2,    /* location / manual default changed: save settings */
+    IRR_API_RUNTIME    = 1 << 3,    /* mode / rain delay changed: save runtime */
+    IRR_API_WEATHER    = 1 << 4,    /* refresh weather now */
+    IRR_API_REPUBLISH  = 1 << 5,    /* re-publish all config topics */
+    IRR_API_RESULT     = 1 << 6,    /* publish config/result */
+};
+
+typedef struct {
+    int flags;
+    bool ok;
+    const char *error;              /* static string when !ok */
+    char target[24];                /* e.g. "program/2" */
+    char req[32];                   /* echoed request id */
+    uint8_t deleted_program;        /* id whose retained topic must be cleared, 0 = none */
+} irr_api_result_t;
+
+/* Handle one command. `sub` is the topic after "<base>/cmd/". Returns res->flags. */
+int irr_api_handle(irr_api_ctx_t *c, const char *sub, const char *payload, irr_api_result_t *res);
+
+/* JSON for config/result. */
+cJSON *irr_api_result_json(const irr_api_result_t *res, uint32_t rev);
+
+/* System object: master, skip rules, limits, manual default. */
+cJSON *irr_json_system(const irr_config_t *cfg, uint16_t manual_default_min);
+const char *irr_json_parse_system(const cJSON *j, irr_config_t *cfg, uint16_t *manual_default_min);
+
+cJSON *irr_json_location(const irr_location_t *loc);
+const char *irr_json_parse_location(const cJSON *j, irr_location_t *loc);
+
+/* Combined rain input: wired sensor OR unexpired MQTT value. */
+bool irr_ext_rain_active(const irr_ext_rain_t *r, uint32_t mono_s);
+
+#ifdef __cplusplus
+}
+#endif

@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "irr/api.h"
 #include "irr/engine.h"
 #include "irr/json.h"
 
@@ -416,6 +417,222 @@ static void test_validate(void)
     CHECK(irr_config_validate(&c, 8) != NULL);
 }
 
+static void test_dormancy(void)
+{
+    irr_config_t c;
+    setup_cfg(&c);
+    reset_io();
+    irr_engine_t e;
+    irr_engine_init(&e, &c, &HOOKS);
+    int32_t day = irr_days_from_civil(2026, 11, 20);
+    irr_weather_t w = { .valid = true, .tmin_today = 8, .et0_today = 2, .has_week = true,
+                        .tmax_mean7 = 14, .et0_mean7 = 2 };
+    irr_engine_set_weather(&e, &w, day);
+    irr_now_t now = at(day, 5, 59, 59, 50);
+    irr_engine_tick(&e, &now);
+    CHECK(e.dormant);                        /* 14 C < 15 C */
+    run_for(&e, &now, 2);
+    CHECK_EQ(count_events(IRR_EV_SKIP), 1);
+    CHECK_EQ(events[n_events - 1].skip, IRR_SKIP_DORMANT);
+    int32_t nd; uint16_t nm; uint8_t np;
+    CHECK(!irr_engine_next_run(&e, &now, &nd, &nm, &np));
+
+    /* inside the hysteresis band: stays dormant */
+    w.tmax_mean7 = 16;
+    irr_engine_set_weather(&e, &w, day + 1);
+    irr_engine_tick(&e, &now);
+    CHECK(e.dormant);
+    CHECK_EQ(e.resume_count, 0);
+    /* warm (>= 18 C) for 3 days resumes; a cold day in between resets the count */
+    w.tmax_mean7 = 19;
+    irr_engine_set_weather(&e, &w, day + 2); irr_engine_tick(&e, &now);
+    irr_engine_set_weather(&e, &w, day + 3); irr_engine_tick(&e, &now);
+    CHECK_EQ(e.resume_count, 2);
+    irr_engine_tick(&e, &now);               /* same day: no double count */
+    CHECK_EQ(e.resume_count, 2);
+    w.tmax_mean7 = 17;
+    irr_engine_set_weather(&e, &w, day + 4); irr_engine_tick(&e, &now);
+    CHECK_EQ(e.resume_count, 0);
+    w.tmax_mean7 = 19;
+    for (int i = 5; i < 8; i++) { irr_engine_set_weather(&e, &w, day + i); irr_engine_tick(&e, &now); }
+    CHECK(!e.dormant);
+
+    /* low ET0 alone also triggers */
+    w.et0_mean7 = 0.6f;
+    irr_engine_set_weather(&e, &w, day + 8); irr_engine_tick(&e, &now);
+    CHECK(e.dormant);
+
+    /* mode off: never dormant */
+    c.dormancy.mode = IRR_DORMANT_OFF;
+    irr_engine_tick(&e, &now);
+    CHECK(!e.dormant);
+
+    /* date window, northern and southern hemisphere */
+    c.dormancy.mode = IRR_DORMANT_DATES;
+    c.dormancy.from = 1101;
+    c.dormancy.to = 228;
+    irr_now_t jan = at(irr_days_from_civil(2027, 1, 15), 12, 0, 0, 100);
+    irr_now_t jul = at(irr_days_from_civil(2027, 7, 15), 12, 0, 0, 100);
+    irr_engine_tick(&e, &jan);
+    CHECK(e.dormant);
+    irr_engine_tick(&e, &jul);
+    CHECK(!e.dormant);
+    irr_engine_set_latitude(&e, -33.9);
+    irr_engine_tick(&e, &jan);
+    CHECK(!e.dormant);
+    irr_engine_tick(&e, &jul);
+    CHECK(e.dormant);
+    CHECK(irr_date_in_window(1101, 228, 12, 31));
+    CHECK(!irr_date_in_window(1101, 228, 3, 1));
+    CHECK(irr_date_in_window(301, 1031, 6, 1));
+
+    /* json round trip + validation */
+    cJSON *j = irr_json_config(&c);
+    irr_config_t d;
+    setup_cfg(&d);
+    CHECK(irr_json_parse_config(j, &d) == NULL);
+    cJSON_Delete(j);
+    CHECK_EQ(d.dormancy.mode, IRR_DORMANT_DATES);
+    CHECK_EQ(d.dormancy.from, 1101);
+    CHECK_EQ(d.dormancy.to, 228);
+    d.dormancy.mode = IRR_DORMANT_CLIMATE;
+    d.dormancy.resume_days = 0;
+    CHECK(irr_config_validate(&d, 4) != NULL);
+}
+
+/* ------------------------------------------------------------ MQTT command API */
+
+static irr_config_t api_cfg, api_scratch;
+static irr_engine_t api_eng;
+static irr_location_t api_loc;
+static uint16_t api_mdm = 10;
+static irr_ext_rain_t api_rain;
+
+static int api(irr_api_ctx_t *c, const char *sub, const char *payload, irr_api_result_t *r)
+{
+    return irr_api_handle(c, sub, payload, r);
+}
+
+static void test_api(void)
+{
+    setup_cfg(&api_cfg);
+    reset_io();
+    irr_engine_init(&api_eng, &api_cfg, &HOOKS);
+    irr_now_t now = at(irr_days_from_civil(2026, 12, 12), 10, 0, 0, 1000);
+    irr_api_ctx_t c = { &api_cfg, &api_scratch, &api_eng, &api_loc, &api_mdm, &api_rain, 4, &now };
+    irr_api_result_t r;
+
+    /* live: zone on with default duration, plain payloads */
+    int f = api(&c, "zone/2", "{\"action\":\"on\"}", &r);
+    CHECK(f & IRR_API_STATE);
+    CHECK(outputs[1]);
+    irr_status_t st;
+    irr_engine_status(&api_eng, &now, &st);
+    CHECK_EQ(st.zone_remaining, 600);
+    api(&c, "zone/2", "OFF", &r);
+    CHECK(!outputs[1]);
+    api(&c, "zone/3", "5", &r);                 /* minutes */
+    irr_engine_status(&api_eng, &now, &st);
+    CHECK_EQ(st.zone, 3);
+    CHECK_EQ(st.zone_remaining, 300);
+    api(&c, "stop_all", "{}", &r);
+    CHECK(!outputs[2]);
+    f = api(&c, "mode", "{\"mode\":\"off\"}", &r);
+    CHECK(f & IRR_API_RUNTIME);
+    CHECK_EQ(api_eng.mode, IRR_MODE_OFF);
+    api(&c, "mode", "{\"mode\":\"auto\"}", &r);
+    api(&c, "rain_delay", "{\"days\":2}", &r);
+    CHECK_EQ(api_eng.rain_delay_until, now.day + 2);
+    api(&c, "sensor/rain", "{\"wet\":true,\"ttl\":60}", &r);
+    CHECK(irr_ext_rain_active(&api_rain, now.mono_s + 59));
+    CHECK(!irr_ext_rain_active(&api_rain, now.mono_s + 60));
+    CHECK(api(&c, "weather/refresh", "{}", &r) & IRR_API_WEATHER);
+
+    /* config: partial program merge with req echo */
+    f = api(&c, "config/program/1", "{\"req\":\"c4-1\",\"name\":\"Morning\",\"steps\":[{\"zone\":2,\"duration\":300}]}", &r);
+    CHECK(r.ok);
+    CHECK(f & IRR_API_CONFIG);
+    CHECK(f & IRR_API_RESULT);
+    CHECK(strcmp(r.req, "c4-1") == 0);
+    CHECK(strcmp(r.target, "program/1") == 0);
+    CHECK(strcmp(api_cfg.programs[0].name, "Morning") == 0);
+    CHECK_EQ(api_cfg.programs[0].n_steps, 1);
+    CHECK_EQ(api_cfg.programs[0].n_starts, 1);   /* untouched */
+
+    /* invalid change rejected, config unchanged */
+    api(&c, "config/program/1", "{\"steps\":[{\"zone\":9,\"duration\":300}]}", &r);
+    CHECK(!r.ok);
+    CHECK(r.error != NULL);
+    CHECK_EQ(api_cfg.programs[0].steps[0].zone, 2);
+    cJSON *rj = irr_api_result_json(&r, 5);
+    CHECK(cJSON_GetObjectItem(rj, "error") != NULL);
+    cJSON_Delete(rj);
+
+    /* create + delete */
+    api(&c, "config/program/5", "{\"name\":\"Drip\",\"starts\":[{\"type\":\"sunset\",\"minute\":-30}],\"steps\":[{\"zone\":4,\"duration\":900}]}", &r);
+    CHECK(r.ok);
+    CHECK_EQ(api_cfg.n_programs, 2);
+    CHECK(irr_find_program(&api_cfg, 5) != NULL);
+    api(&c, "config/program/5", "{\"delete\":true}", &r);
+    CHECK(r.ok);
+    CHECK_EQ(r.deleted_program, 5);
+    CHECK_EQ(api_cfg.n_programs, 1);
+    api(&c, "config/program/5", "{\"delete\":true}", &r);
+    CHECK(!r.ok);
+
+    /* program edit does not stop running watering; output change does */
+    api(&c, "zone/1", "{\"action\":\"on\",\"duration\":60}", &r);
+    CHECK(outputs[0]);
+    api(&c, "config/program/1", "{\"zone_delay\":5}", &r);
+    CHECK(r.ok);
+    CHECK(outputs[0]);
+    api(&c, "config/zone/1", "{\"name\":\"Lawn\"}", &r);
+    CHECK(r.ok);
+    CHECK(outputs[0]);
+    CHECK(strcmp(api_cfg.zones[0].name, "Lawn") == 0);
+    api(&c, "config/zone/9", "{\"name\":\"x\"}", &r);
+    CHECK(!r.ok);
+
+    /* zones list replace: count limited by outputs */
+    api(&c, "config/zones", "[{},{},{},{},{}]", &r);
+    CHECK(!r.ok);
+    api(&c, "config/zones", "[{\"name\":\"A\",\"output\":1},{\"name\":\"B\",\"output\":0},{\"output\":2},{\"output\":3}]", &r);
+    CHECK(r.ok);
+    CHECK(!outputs[0]);                         /* stopped */
+    CHECK_EQ(api_cfg.zones[0].output, 1);
+    CHECK_EQ(api_cfg.zones[1].id, 2);
+
+    /* system + dormancy + manual default */
+    f = api(&c, "config/system", "{\"manual_default_min\":15,\"max_zone_runtime\":3600,\"dormancy\":{\"mode\":\"climate\",\"tmax_c\":12},\"zones\":[]}", &r);
+    CHECK(r.ok);
+    CHECK(f & IRR_API_SETTINGS);
+    CHECK_EQ(api_mdm, 15);
+    CHECK_EQ(api_cfg.max_zone_runtime_s, 3600);
+    CHECK(fabsf(api_cfg.dormancy.tmax_c - 12) < 0.01f);
+    CHECK_EQ(api_cfg.n_zones, 4);               /* zones ignored in system */
+    api(&c, "config/system", "{\"max_zone_runtime\":10}", &r);
+    CHECK(!r.ok);
+    cJSON *sj = irr_json_system(&api_cfg, api_mdm);
+    CHECK(cJSON_GetObjectItem(sj, "dormancy") != NULL);
+    CHECK(cJSON_GetObjectItem(sj, "zones") == NULL);
+    cJSON_Delete(sj);
+
+    /* location */
+    f = api(&c, "config/location", "{\"lat\":32.89,\"lon\":13.19,\"location_name\":\"Tripoli\"}", &r);
+    CHECK(r.ok);
+    CHECK(f & IRR_API_WEATHER);
+    CHECK(fabs(api_loc.lat - 32.89) < 1e-6);
+    api(&c, "config/location", "{\"lat\":99}", &r);
+    CHECK(!r.ok);
+    CHECK(fabs(api_loc.lat - 32.89) < 1e-6);
+
+    CHECK(api(&c, "config/get", "{}", &r) & IRR_API_REPUBLISH);
+    api(&c, "config/bogus", "{}", &r);
+    CHECK(!r.ok);
+    api(&c, "config/program/1", "not json", &r);
+    CHECK(!r.ok);
+}
+
 int main(void)
 {
     test_calendar();
@@ -428,6 +645,8 @@ int main(void)
     test_water_balance_rollover();
     test_json();
     test_validate();
+    test_dormancy();
+    test_api();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

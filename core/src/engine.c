@@ -283,6 +283,7 @@ void irr_engine_init(irr_engine_t *e, const irr_config_t *cfg, const irr_hooks_t
     e->mode = IRR_MODE_AUTO;
     e->bucket_day = -1;
     e->weather_day = -1;
+    e->dormancy_day = -1;
     for (int i = 0; i < IRR_MAX_PROGRAMS; i++) {
         for (int j = 0; j < IRR_MAX_STARTS; j++) {
             e->last_trigger[i][j] = -1;
@@ -478,6 +479,63 @@ static int do_run_program(irr_engine_t *e, const irr_program_t *p, irr_source_t 
     return 0;
 }
 
+bool irr_date_in_window(uint16_t from, uint16_t to, uint8_t month, uint8_t mday)
+{
+    if (from == 0 || to == 0) {
+        return false;
+    }
+    uint16_t md = (uint16_t)(month * 100 + mday);
+    if (from <= to) {
+        return md >= from && md <= to;
+    }
+    return md >= from || md <= to;
+}
+
+static void dormancy_update(irr_engine_t *e, const irr_now_t *now)
+{
+    const irr_dormancy_t *d = &e->cfg->dormancy;
+    switch (d->mode) {
+    case IRR_DORMANT_OFF:
+        e->dormant = false;
+        e->resume_count = 0;
+        return;
+    case IRR_DORMANT_DATES: {
+        if (!now->valid) {
+            return;
+        }
+        uint8_t m = now->month;
+        if (e->southern) {
+            m = (uint8_t)((m + 5) % 12 + 1);    /* July in the south = January in the north */
+        }
+        e->dormant = irr_date_in_window(d->from, d->to, m, now->mday);
+        e->resume_count = 0;
+        return;
+    }
+    case IRR_DORMANT_CLIMATE:
+        break;
+    }
+    /* Climate: evaluate once per weather day. */
+    const irr_weather_t *w = &e->weather;
+    if (!w->valid || !w->has_week || e->weather_day < 0 || e->weather_day == e->dormancy_day) {
+        return;
+    }
+    e->dormancy_day = e->weather_day;
+    bool cold = w->tmax_mean7 < d->tmax_c || (d->et0_mm > 0 && w->et0_mean7 < d->et0_mm);
+    if (!e->dormant) {
+        if (cold) {
+            e->dormant = true;
+            e->resume_count = 0;
+        }
+        return;
+    }
+    bool warm = w->tmax_mean7 >= d->tmax_c + d->margin_c && (d->et0_mm <= 0 || w->et0_mean7 >= d->et0_mm);
+    e->resume_count = warm ? (uint8_t)(e->resume_count + 1) : 0;
+    if (e->resume_count >= d->resume_days) {
+        e->dormant = false;
+        e->resume_count = 0;
+    }
+}
+
 static void scheduler(irr_engine_t *e, const irr_now_t *now)
 {
     if (!now->valid) {
@@ -509,6 +567,10 @@ static void scheduler(irr_engine_t *e, const irr_now_t *now)
                 skip_event(e, p->id, IRR_SKIP_MODE_OFF);
                 continue;
             }
+            if (e->dormant) {
+                skip_event(e, p->id, IRR_SKIP_DORMANT);
+                continue;
+            }
             if (now->day < e->rain_delay_until) {
                 skip_event(e, p->id, IRR_SKIP_RAIN_DELAY);
                 continue;
@@ -532,6 +594,7 @@ void irr_engine_tick(irr_engine_t *e, const irr_now_t *now)
     uint32_t mono = now->mono_s;
 
     day_rollover(e);
+    dormancy_update(e, now);
     scheduler(e, now);
 
     /* Advance phases. Loop handles zero-length phases. */
@@ -689,6 +752,18 @@ void irr_engine_set_sensors(irr_engine_t *e, const irr_sensors_t *s)
     e->sensors = *s;
 }
 
+void irr_engine_set_latitude(irr_engine_t *e, double lat)
+{
+    e->southern = lat < 0;
+}
+
+void irr_engine_set_dormancy_state(irr_engine_t *e, bool dormant, uint8_t resume_count, int32_t day)
+{
+    e->dormant = dormant;
+    e->resume_count = resume_count;
+    e->dormancy_day = day;
+}
+
 void irr_engine_status(const irr_engine_t *e, const irr_now_t *now, irr_status_t *st)
 {
     memset(st, 0, sizeof(*st));
@@ -696,6 +771,7 @@ void irr_engine_status(const irr_engine_t *e, const irr_now_t *now, irr_status_t
     st->rain_delay_until = now->valid && now->day < e->rain_delay_until ? e->rain_delay_until : 0;
     st->phase = e->phase;
     st->master_on = e->master_on;
+    st->dormant = e->dormant;
     uint32_t mono = now->mono_s;
     if (e->phase != IRR_PHASE_IDLE) {
         st->program = e->cur.program;
@@ -720,7 +796,7 @@ void irr_engine_status(const irr_engine_t *e, const irr_now_t *now, irr_status_t
 bool irr_engine_next_run(const irr_engine_t *e, const irr_now_t *now, int32_t *day,
                          uint16_t *minute, uint8_t *program)
 {
-    if (!now->valid || e->mode == IRR_MODE_OFF) {
+    if (!now->valid || e->mode == IRR_MODE_OFF || e->dormant) {
         return false;
     }
     int16_t cur_min = (int16_t)(now->sec_of_day / 60);

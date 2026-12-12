@@ -79,6 +79,13 @@ void irr_config_defaults(irr_config_t *cfg, uint8_t n_zones)
     cfg->skip.freeze_c = 2;
     cfg->skip.wind = false;
     cfg->skip.wind_kmh = 30;
+    cfg->dormancy.mode = IRR_DORMANT_CLIMATE;
+    cfg->dormancy.tmax_c = 15;
+    cfg->dormancy.et0_mm = 1.0f;
+    cfg->dormancy.margin_c = 3;
+    cfg->dormancy.resume_days = 3;
+    cfg->dormancy.from = 1101;
+    cfg->dormancy.to = 228;
     cfg->max_zone_runtime_s = 120 * 60;
     cfg->et0_reference = 6.0f;
     cfg->max_adjust_pct = 200;
@@ -139,6 +146,15 @@ const char *irr_config_validate(const irr_config_t *cfg, uint8_t n_outputs)
         if (z->kc < 0 || z->kc > 2 || z->taw <= 0 || z->mad <= 0 || z->mad > 1) {
             return "invalid zone water balance parameters";
         }
+    }
+    if (cfg->dormancy.mode == IRR_DORMANT_DATES && (cfg->dormancy.from == 0 || cfg->dormancy.to == 0)) {
+        return "dormancy dates missing";
+    }
+    if (cfg->dormancy.mode == IRR_DORMANT_CLIMATE &&
+        (cfg->dormancy.tmax_c < -10 || cfg->dormancy.tmax_c > 40 || cfg->dormancy.et0_mm < 0 ||
+         cfg->dormancy.et0_mm > 10 || cfg->dormancy.margin_c < 0 || cfg->dormancy.margin_c > 15 ||
+         cfg->dormancy.resume_days < 1 || cfg->dormancy.resume_days > 30)) {
+        return "dormancy parameters out of range";
     }
     if (cfg->master.enabled && cfg->master.output >= n_outputs) {
         return "master output out of range";

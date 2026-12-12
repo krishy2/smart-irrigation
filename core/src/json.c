@@ -8,6 +8,7 @@ static const char *ADJUST[] = { "off", "percent", "water_balance" };
 static const char *START_TYPES[] = { "fixed", "sunrise", "sunset" };
 static const char *DAY_MODES[] = { "weekdays", "interval", "odd", "even" };
 static const char *OVERLAP[] = { "queue", "skip" };
+static const char *DORMANT[] = { "off", "climate", "dates" };
 static const char *EVENTS[] = { "zone_start", "zone_stop", "program_start", "program_end",
                                 "skip", "safety_stop" };
 static const char *SOURCES[] = { "schedule", "manual", "remote" };
@@ -296,6 +297,18 @@ cJSON *irr_json_config(const irr_config_t *cfg)
     cJSON_AddBoolToObject(s, "wind", cfg->skip.wind);
     cJSON_AddNumberToObject(s, "wind_kmh", cfg->skip.wind_kmh);
 
+    cJSON *d = cJSON_AddObjectToObject(j, "dormancy");
+    cJSON_AddStringToObject(d, "mode", DORMANT[cfg->dormancy.mode]);
+    cJSON_AddNumberToObject(d, "tmax_c", cfg->dormancy.tmax_c);
+    cJSON_AddNumberToObject(d, "et0_mm", cfg->dormancy.et0_mm);
+    cJSON_AddNumberToObject(d, "margin_c", cfg->dormancy.margin_c);
+    cJSON_AddNumberToObject(d, "resume_days", cfg->dormancy.resume_days);
+    char buf[8];
+    mmdd_str(cfg->dormancy.from, buf, sizeof(buf));
+    cJSON_AddStringToObject(d, "from", buf);
+    mmdd_str(cfg->dormancy.to, buf, sizeof(buf));
+    cJSON_AddStringToObject(d, "to", buf);
+
     cJSON_AddNumberToObject(j, "max_zone_runtime", cfg->max_zone_runtime_s);
     cJSON_AddNumberToObject(j, "et0_reference", cfg->et0_reference);
     cJSON_AddNumberToObject(j, "max_adjust_pct", cfg->max_adjust_pct);
@@ -354,6 +367,20 @@ const char *irr_json_parse_config(const cJSON *j, irr_config_t *cfg)
         get_f(s, "freeze_c", &cfg->skip.freeze_c);
         get_bool(s, "wind", &cfg->skip.wind);
         get_f(s, "wind_kmh", &cfg->skip.wind_kmh);
+    }
+    const cJSON *d = cJSON_GetObjectItemCaseSensitive(j, "dormancy");
+    if (cJSON_IsObject(d)) {
+        int mode = get_enum(d, "mode", DORMANT, COUNT(DORMANT), (int)cfg->dormancy.mode);
+        if (mode < 0) return "unknown dormancy mode";
+        cfg->dormancy.mode = (irr_dormant_mode_t)mode;
+        get_f(d, "tmax_c", &cfg->dormancy.tmax_c);
+        get_f(d, "et0_mm", &cfg->dormancy.et0_mm);
+        get_f(d, "margin_c", &cfg->dormancy.margin_c);
+        get_u8(d, "resume_days", &cfg->dormancy.resume_days);
+        const cJSON *f = cJSON_GetObjectItemCaseSensitive(d, "from");
+        const cJSON *t = cJSON_GetObjectItemCaseSensitive(d, "to");
+        if (f && (!cJSON_IsString(f) || !parse_mmdd(f->valuestring, &cfg->dormancy.from))) return "invalid dormancy from";
+        if (t && (!cJSON_IsString(t) || !parse_mmdd(t->valuestring, &cfg->dormancy.to))) return "invalid dormancy to";
     }
     get_u32(j, "max_zone_runtime", &cfg->max_zone_runtime_s);
     get_f(j, "et0_reference", &cfg->et0_reference);

@@ -11,12 +11,23 @@
 extern "C" {
 #endif
 
-#define IRR_MAX_ZONES      16
-#define IRR_MAX_PROGRAMS   16
-#define IRR_MAX_STEPS      32
-#define IRR_MAX_STARTS     6
+/* Limits can be lowered per firmware (e.g. -DIRR_MAX_PROGRAMS=8 on the ESP8285). */
+#ifndef IRR_MAX_ZONES
+#define IRR_MAX_ZONES 16
+#endif
+#ifndef IRR_MAX_PROGRAMS
+#define IRR_MAX_PROGRAMS 16
+#endif
+#ifndef IRR_MAX_STEPS
+#define IRR_MAX_STEPS 32
+#endif
+#ifndef IRR_MAX_STARTS
+#define IRR_MAX_STARTS 6
+#endif
 #define IRR_NAME_LEN       32
-#define IRR_MAX_SLOTS      128  /* after cycle/soak expansion */
+#ifndef IRR_MAX_SLOTS
+#define IRR_MAX_SLOTS 128  /* after cycle/soak expansion */
+#endif
 #define IRR_NO_OUTPUT      0xFF
 
 typedef enum {
@@ -116,6 +127,22 @@ typedef struct {
     float wind_kmh;
 } irr_skip_rules_t;
 
+/* Seasonal shutdown (no irrigation in the cold season). */
+typedef enum {
+    IRR_DORMANT_OFF = 0,        /* never dormant */
+    IRR_DORMANT_CLIMATE,        /* from the 7-day weather means, with hysteresis */
+    IRR_DORMANT_DATES,          /* fixed date window (northern-hemisphere dates, shifted 6 months south of the equator) */
+} irr_dormant_mode_t;
+
+typedef struct {
+    irr_dormant_mode_t mode;
+    float tmax_c;               /* climate: dormant when 7-day mean daily max temperature < tmax_c ... */
+    float et0_mm;               /* ... or 7-day mean ET0 < et0_mm (0 = ignore ET0) */
+    float margin_c;             /* resume when mean Tmax >= tmax_c + margin_c (and ET0 >= et0_mm) ... */
+    uint8_t resume_days;        /* ... on this many consecutive days */
+    uint16_t from, to;          /* dates: MMDD window, inclusive */
+} irr_dormancy_t;
+
 typedef struct {
     bool enabled;
     uint8_t output;
@@ -130,6 +157,7 @@ typedef struct {
     uint8_t n_programs;
     irr_master_t master;
     irr_skip_rules_t skip;
+    irr_dormancy_t dormancy;
     uint32_t max_zone_runtime_s;    /* hard safety limit per slot */
     float et0_reference;            /* mm/day, typical peak-season ET0 for percent mode */
     uint8_t max_adjust_pct;         /* clamp for percent mode, e.g. 200 */

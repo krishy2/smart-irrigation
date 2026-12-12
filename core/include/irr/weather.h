@@ -21,6 +21,9 @@ typedef struct {
     float wind_max_kmh;
     int16_t sunrise_min;    /* minute of day, local */
     int16_t sunset_min;
+    bool has_week;          /* 7-day means below are valid */
+    float tmax_mean7;       /* mean daily max temperature, last 6 days + today, C */
+    float et0_mean7;        /* mean ET0, same window, mm/day */
 } irr_weather_t;
 
 typedef struct {
@@ -41,6 +44,7 @@ typedef enum {
     IRR_SKIP_SEASON,
     IRR_SKIP_NO_WATER_NEEDED,
     IRR_SKIP_OVERLAP,
+    IRR_SKIP_DORMANT,       /* seasonal shutdown */
 } irr_skip_t;
 
 const char *irr_skip_name(irr_skip_t s);
