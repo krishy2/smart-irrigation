@@ -205,3 +205,5 @@ The cloud web UI calls the HTTP handlers through request/response topics on the 
 
 - request: `irrig/<id>/rpc/req` `{ "id":"uuid", "method":"GET", "path":"/api/programs", "body":… }`
 - response: `irrig/<id>/rpc/res/<client>` `{ "id":"uuid", "status":200, "body":… }`
+
+Planned change for the shared backend: the request carries `"reply":"<user id>/<session>"` and the response goes to `irrig/<id>/rpc/res/<user id>/<session>`, so the broker ACL keeps users of one device from reading each other's replies. Cloud topics and ACLs: [SHARED_BACKEND.md](SHARED_BACKEND.md).

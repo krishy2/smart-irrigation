@@ -19,7 +19,9 @@
 
 ## Relay design
 
+Superseded in detail by [SHARED_BACKEND.md](SHARED_BACKEND.md) (one backend shared with LG Remote). Summary:
+
 - **Broker**: MQTT 3.1.1/5 with per-device X.509 client certificates (mTLS) and per-user ACLs. EMQX or Mosquitto self-hosted for the pilot; AWS IoT Core is a drop-in alternative if we want managed fleet provisioning and jobs. Keep the device side broker-neutral.
 - **Backend** (small): user accounts, device claim (QR = device ID + one-time claim code), user↔device ACLs, OTA manifest, notifications (email/push), hosts the SPA.
-- **Browser** ↔ broker via MQTT over WebSocket with a short-lived JWT; the backend never needs to proxy HTTP.
+- **Browser** ↔ broker via MQTT over WebSocket with a short-lived JWT; REST API for login, claiming and management. The MQTT-only rule applies to ESP devices, not to apps and web pages.
 - Device can disable cloud entirely (privacy mode). Local operation never depends on it.
