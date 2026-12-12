@@ -1,0 +1,38 @@
+# HTTP / WebSocket API (draft)
+
+Base: `http://<device>/api`. JSON. Used by the SPA, the Control4 driver and (through MQTT RPC) the cloud UI.
+
+## Auth
+
+- `POST /api/login` `{user, password}` → session cookie (HttpOnly, SameSite=Strict).
+- API tokens for integrations (Control4, scripts): `Authorization: Bearer <token>`, created in Settings → Integrations, scoped `read` / `control` / `admin`.
+- Setup endpoints are open only while the device is unprovisioned (see [SECURITY.md](SECURITY.md)).
+
+## Endpoints
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/info` | Model, firmware, zones, uptime, network |
+| GET | `/api/state` | Same as MQTT `state` + zones + sensors |
+| POST | `/api/zones/{n}/run` | `{duration}` |
+| POST | `/api/zones/{n}/stop` | |
+| POST | `/api/stop` | Stop all |
+| POST | `/api/mode` | `{mode}` |
+| POST | `/api/rain-delay` | `{days}` |
+| GET/PUT | `/api/zones`, `/api/zones/{n}` | Zone config |
+| GET/POST | `/api/programs` | List, create |
+| GET/PUT/DELETE | `/api/programs/{n}` | Program config |
+| POST | `/api/programs/{n}/run` | |
+| GET | `/api/programs/{n}/preview?days=7` | Planned runs with adjustments |
+| GET | `/api/weather` | Current data, factor, skip reason |
+| GET | `/api/history?from=&to=` | Run log, water volume |
+| GET/PUT | `/api/settings/{section}` | `network`, `location`, `mqtt`, `cloud`, `sensors`, `skip_rules`, `time` |
+| GET/POST/DELETE | `/api/tokens` | Integration tokens |
+| POST | `/api/ota` | Firmware upload (admin) |
+| GET | `/api/backup`, POST `/api/restore` | Full config export/import |
+
+## WebSocket
+
+`/api/ws` pushes the same messages as MQTT `state`, `zone/<n>/state`, `sensors` and `event`, as `{ "topic":"state", "data":{…} }`. Clients re-sync with `GET /api/state` after reconnect.
+
+Errors: `{ "error":"code", "message":"…" }` with 4xx/5xx status.

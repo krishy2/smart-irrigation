@@ -1,0 +1,32 @@
+# Smart irrigation controller
+
+Standalone weather-aware irrigation controller on ESP32, in 4-zone and 8-zone variants. Optional integrations: MQTT, Home Assistant, Control4, cloud remote access.
+
+The Sonoff 4CH R2 stays on stock Tasmota and is not part of this repo.
+
+Status: design phase. No firmware yet.
+
+## Docs
+
+| Doc | Content |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | System overview, firmware components, hardware abstraction, safety |
+| [Scheduling](docs/SCHEDULING.md) | Data model, sequence editor, ET₀ water balance, skip rules |
+| [MQTT](docs/MQTT.md) | Topics, payloads, Home Assistant discovery |
+| [HTTP API](docs/HTTP_API.md) | REST + WebSocket |
+| [Control4](docs/CONTROL4.md) | DriverWorks driver over MQTT, HTTP fallback, WebView |
+| [Remote access](docs/REMOTE_ACCESS.md) | Cloud relay vs VPN, recommendation |
+| [Security](docs/SECURITY.md) | Factory provisioning, setup/AP mode, secure boot, OTA |
+| [ESP8285 assessment](docs/ESP8285_ASSESSMENT.md) | Why the ESP8285/Sonoff cannot be the product |
+| [Roadmap](docs/ROADMAP.md) | Milestones M0–M8 |
+
+## Layout
+
+```
+core/               portable C irrigation engine (host-testable)
+firmware/esp32/     product firmware (ESP-IDF)
+webui/              Preact SPA (served by the device and the cloud)
+control4/           DriverWorks driver
+cloud/              relay broker + backend
+shared/schema/      JSON schemas (zones, programs, settings)
+```
