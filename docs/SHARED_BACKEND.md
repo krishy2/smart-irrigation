@@ -1,7 +1,9 @@
-# Shared IoT backend (LG Remote + Evapo)
+# Shared IoT backend (multi-product platform)
 
-One backend serves both products: accounts, device registry, claiming, MQTT broker, API, web apps and OTA.
-Both products have a native app and a web page. The same file lives in both repositories:
+One backend for all our connected products: accounts, device registry, claiming, MQTT broker, API, web apps and OTA.
+It is product-agnostic: a product is a row in the product registry plus its ACL templates, so new projects join
+without backend code changes (see [Adding a product](#9-adding-a-product)). The first two products are **LG Remote**
+and **Evapo**; each has a native app and a web page. The same file lives in both repositories:
 `LG-remote/docs/SHARED_BACKEND.md` and `evapo/docs/SHARED_BACKEND.md`. Keep them identical.
 
 > **Pending Chris's confirmation**
@@ -19,19 +21,22 @@ Status: design. Nothing in this document is deployed yet. The live LG broker is 
 - **Apps and web pages may use anything** to reach the server: REST for accounts and management,
   MQTT (native apps over TLS, browsers over WebSocket) for live state and commands.
 - The cloud is optional. Every device works fully on its LAN without it.
+- **The platform core holds no product-specific code.** Topic roots, device auth mode, ACLs, claim method, OTA channels
+  and branding come from the product registry (data). Product logic lives on the device and in the product's apps.
+- Every product follows the platform topic conventions in §3 (`status`, `sys/#`, `claim/offer`).
 - The Evapo Sonoff (ESP8285) is LAN-only, has no TLS and never connects to this backend.
 
 ## 2. Components
 
 ```
                         ┌──────────────────── one VPS (docker compose) ───────────────────┐
- Evapo ESP32 ───────────┼─► :8884 MQTT + mTLS ─┐                                           │
- LG ESPHome board ──────┼─► :8883 MQTT + TLS ──┤                                           │
+ mTLS devices (Evapo) ──┼─► :8884 MQTT + mTLS ─┐                                           │
+ password devices (LG) ─┼─► :8883 MQTT + TLS ──┤                                           │
  Native apps ───────────┼─► :8883 MQTT + TLS ──┼─► Mosquitto 2 + go-auth ──► PostgreSQL ◄──┤
                         │                      │          ▲                     ▲          │
  Browsers ──── :443 ────┼─► Caddy ─ /mqtt (WSS) ┘          │ service account    │          │
  Native apps ─ :443 ────┼─►       ─ /api ──────────► API (Go) ──────────────────┘          │
-                        │         ─ /lg/, /evapo/ (web apps, static)                       │
+                        │         ─ /<web_path>/ (one web app per product, static)        │
                         │         ─ /ota/ (firmware images, static)                        │
                         └──────────────────────────────────────────────────────────────────┘
 ```
@@ -51,8 +56,8 @@ Status: design. Nothing in this document is deployed yet. The live LG broker is 
 | Port | Who | Auth |
 |---|---|---|
 | 443 | Browsers (REST + MQTT over WSS), native apps (REST) | JWT |
-| 8883 | LG boards (password), native apps (JWT) | TLS server cert (Let's Encrypt) + username/password or JWT |
-| 8884 | Evapo ESP32 | mTLS: client certificate from our device CA, CN = device id |
+| 8883 | `password` devices (LG boards), native apps (JWT) | TLS server cert (Let's Encrypt) + username/password or JWT |
+| 8884 | `mtls` devices (Evapo ESP32) | mTLS: client certificate from our device CA, CN = device id |
 | 80 | Let's Encrypt HTTP-01, redirect to 443 | none |
 | 1883 | localhost only (debugging) | password |
 
@@ -61,55 +66,99 @@ which is why mTLS devices get their own port.
 
 ## 3. Products, devices and topics
 
-Each product has its own topic root. Device ids are globally unique serials assigned at the flash station
-(not MAC suffixes, which collide at a few thousand units).
+### 3.1 Product registry
 
-| Product | Root | Device auth | Device id example |
+Each product is one row in `product` (see §4), managed through the admin API/CLI:
+
+| Field | Meaning | LG Remote | Evapo |
 |---|---|---|---|
-| `lg-ac` | `lg/<id>/…` | username = id, password from the factory partition (PBKDF2 in DB) | `lg7k2m9q4x` |
-| `evapo` | `evapo/<id>/…` | X.509 client cert, CN = id | `ev3h8w2c6n` |
+| `id` | Stable product key | `lg-ac` | `evapo` |
+| `display_name` | Shown in apps, emails | LG Remote | Evapo |
+| `topic_root` | First topic level, unique | `lg` | `evapo` |
+| `id_prefix` | Device id prefix, unique | `lg` | `ev` |
+| `device_auth` | `password` (username = id, PBKDF2 hash) or `mtls` (client cert from our device CA, CN = id) | `password` | `mtls` |
+| `claim_mode` | `label` (code printed on the unit) or `display` (one-time code shown by the device) | `label` | `display` |
+| `ota_channels` | Allowed release channels | `stable`, `beta` | `stable`, `beta` |
+| `web_path` | Hosted web app at `https://<host>/<web_path>/` | `lg` | `evapo` |
+| `email_from`, `support_url` | Branding for account emails | per product | per product |
+| `signup_open` | Whether new accounts can register from this product's apps | yes | yes |
 
-Topic contracts stay in each product repo (`evapo` is `krishy2/evapo`, formerly `smart-irrigation`): `LG-remote/docs/mqtt-topics.md` and
-`evapo/docs/MQTT.md`. The backend only needs the per-direction rules below.
+Accounts are shared: one login sees the devices of every product it owns or was invited to. Each app filters
+`GET /devices` by its own `product` id.
 
-### ACL rules (per device id)
+### 3.2 Platform topic conventions (all products)
 
-| Who | Read / subscribe | Write |
+Every device lives under `<topic_root>/<device id>/`. Device ids are globally unique serials assigned at the flash
+station: `<id_prefix>` + 8 random base32 characters (not MAC suffixes, which collide at a few thousand units).
+
+| Topic (relative to `<root>/<id>/`) | Direction | Use |
 |---|---|---|
-| LG device | `lg/<id>/+/+/command`, `lg/<id>/+/+/+/command`, `lg/<id>/sys/#` | `lg/<id>/status`, `lg/<id>/+/+/state`, `lg/<id>/+/+/+/state`, `lg/<id>/claim/offer` |
-| LG user (owner/guest) | `lg/<id>/#` | `lg/<id>/+/+/command`, `lg/<id>/+/+/+/command` |
-| Evapo device | `evapo/<id>/cmd/#`, `evapo/<id>/rpc/req`, `evapo/<id>/sys/#` | `evapo/<id>/status`, `info`, `state/#`, `config/#`, `event/#`, `evapo/<id>/rpc/res/+/#`, `evapo/<id>/claim/offer` |
-| Evapo user | `evapo/<id>/status`, `info`, `state/#`, `config/#`, `event/#`, `evapo/<id>/rpc/res/<user id>/#` | `evapo/<id>/cmd/#`, `evapo/<id>/rpc/req` |
-| API service account | `+/+/claim/offer`, `+/+/status` | `+/+/sys/#` |
+| `status` | device → | `online` / `offline` (last will), retained. Required. |
+| `claim/offer` | device → | Claim code hash, or `{"reset":true}` after a factory reset (§5.3) |
+| `sys/#` | backend → device | Claim result, OTA available, unclaim, future platform messages |
+| everything else | product-defined | Described in the product's own topic contract |
 
-- `sys/#` carries backend → device messages: claim result, OTA available, unclaim.
+Topic contracts stay in each product repo: `LG-remote/docs/mqtt-topics.md` and `evapo/docs/MQTT.md`
+(`krishy2/evapo`, formerly `smart-irrigation`).
+
+### 3.3 ACL templates
+
+ACLs are data, not code. Each product has rows in `acl_template (product_id, subject, pattern, acc)`:
+
+- `subject`: `device`, `owner` or `guest`.
+- `pattern`: an MQTT topic filter with placeholders `{root}`, `{id}` (the device id) and `{user}` (the user id).
+- `acc`: bits 1 read, 2 write, 4 subscribe (as go-auth passes them).
+
+The `mqtt_acl` view expands the templates for every active device and every `user_device` row. The platform adds
+its own rows for all products: device writes `{root}/{id}/status` and `{root}/{id}/claim/offer`, device reads
+`{root}/{id}/sys/#`, and the API service account reads `+/+/claim/offer`, `+/+/status` and writes `+/+/sys/#`.
+Products never get rights outside their own `{root}/{id}/`, which the admin API checks when a template is saved.
+
+Current templates (platform rows not repeated):
+
+| Product, subject | Read / subscribe | Write |
+|---|---|---|
+| LG, device | `{root}/{id}/+/+/command`, `{root}/{id}/+/+/+/command` | `{root}/{id}/+/+/state`, `{root}/{id}/+/+/+/state` |
+| LG, owner + guest | `{root}/{id}/#` | `{root}/{id}/+/+/command`, `{root}/{id}/+/+/+/command` |
+| Evapo, device | `{root}/{id}/cmd/#`, `{root}/{id}/rpc/req` | `{root}/{id}/info`, `state/#`, `config/#`, `event/#`, `{root}/{id}/rpc/res/+/#` |
+| Evapo, owner + guest | `{root}/{id}/status`, `info`, `state/#`, `config/#`, `event/#`, `{root}/{id}/rpc/res/{user}/#` | `{root}/{id}/cmd/#`, `{root}/{id}/rpc/req` |
+
 - Evapo RPC responses go to `evapo/<id>/rpc/res/<user id>/<session>`, so users of the same device cannot read
   each other's replies. The request carries `"reply":"<user id>/<session>"`; the device publishes there.
-  (This replaces `rpc/res/<client>` in `evapo/docs/MQTT.md` once implemented.)
-- Guests (role `guest`) get the same rights as owners but cannot share, unclaim or change cloud settings via the API.
-- ACLs are rows of one SQL view (`mqtt_acl`), generated from `device`, `user_device` and `product`. go-auth caches
-  results for 60 s, so a revoke takes effect within a minute; the API also kicks revoked sessions (see §7).
+  (This replaces `rpc/res/<client>` in `evapo/docs/MQTT.md` once implemented.) Other products can reuse this RPC pattern.
+- Guest rights are whatever the product's `guest` rows say (a product can make guests read-only). In the API, only owners
+  can share, unclaim or change cloud settings.
+- go-auth caches ACL results for 60 s, so a revoke takes effect within a minute; the API also kicks revoked sessions (see §7).
 
 ## 4. Data model (PostgreSQL)
 
 ```sql
-product        (id text PK, topic_root text UNIQUE, device_auth text)   -- 'lg-ac'/'lg'/'password', 'evapo'/'evapo'/'mtls'
+product        (id text PK, display_name, topic_root text UNIQUE, id_prefix text UNIQUE,
+                device_auth text CHECK (device_auth IN ('password','mtls')),
+                claim_mode text CHECK (claim_mode IN ('label','display')),
+                ota_channels text[], web_path text UNIQUE, email_from, support_url,
+                signup_open bool, is_active bool, created_at)                       -- see §3.1
+acl_template   (product_id, subject text CHECK (subject IN ('device','owner','guest')),
+                pattern text, acc int)                                              -- see §3.3
+product_model  (product_id, model text, display_name)                               -- e.g. evapo/EVAPO-4, EVAPO-8
 app_user       (id uuid PK, email citext UNIQUE, password_hash text,    -- Argon2id
                 is_active bool, email_verified_at, created_at)
 refresh_token  (id uuid PK, user_id, token_hash, device_name, expires_at, revoked_at)
-device         (id text PK, product_id, model, password_hash NULL,      -- LG only
-                cert_fingerprint NULL,                                  -- Evapo only
-                label_claim_hash NULL,                                  -- LG label code
+device         (id text PK, product_id, model, password_hash NULL,      -- device_auth = password
+                cert_fingerprint NULL,                                  -- device_auth = mtls
+                label_claim_hash NULL,                                  -- claim_mode = label
                 firmware_version, is_active bool, created_at, last_seen_at)
 user_device    (user_id, device_id, role text CHECK (role IN ('owner','guest')), created_at,
                 PRIMARY KEY (user_id, device_id))
-claim_offer    (device_id PK, code_hash text, expires_at)               -- Evapo OLED codes
+claim_offer    (device_id PK, code_hash text, expires_at)               -- claim_mode = display
 ota_release    (product_id, model, channel, version, url, sha256, min_version, rollout_pct, created_at)
 audit_log      (id bigserial, at, actor, action, target, detail jsonb)
 mqtt_acl       VIEW (username, topic, acc)                              -- acc bits: 1 read, 2 write, 4 subscribe
 ```
 
 The broker connects with a read-only role (`mqtt_auth`) that can only `SELECT` from `device`, `app_user` and `mqtt_acl`.
+No table has product-specific columns beyond the auth and claim modes above; a product that needs more per-device
+metadata stores it in its own topics or in a future `device.attrs jsonb`.
 
 ## 5. Flows
 
@@ -132,7 +181,7 @@ The broker connects with a read-only role (`mqtt_auth`) that can only `SELECT` f
 
 ### 5.3 Claiming
 
-**Evapo (code on the OLED / web UI)**
+**Display claim** (`claim_mode = display`, e.g. Evapo: code on the OLED / local web UI)
 1. The user taps *Connect to cloud* on the device's local web UI (or holds the button). The device generates a random
    8-character code (alphabet without 0/O/1/I, 40 bits), shows it on the OLED and in the web UI, and publishes
    `evapo/<id>/claim/offer {"hash":"<sha256(code)>","exp":<unix>}` (valid 10 min).
@@ -142,7 +191,7 @@ The broker connects with a read-only role (`mqtt_auth`) that can only `SELECT` f
    The device shows *Connected to <email>* (masked).
 4. Claim attempts are rate limited per user and per IP (5 per 10 min).
 
-**LG (label code)**: as in `LG-remote/future`: QR = `lgac:<id>:<code>`, the hash is written to `device.label_claim_hash`
+**Label claim** (`claim_mode = label`, e.g. LG): as in `LG-remote/future`: QR = `<product id>:<device id>:<code>`, the hash is written to `device.label_claim_hash`
 at the flash station. `POST /api/v1/devices/claim {device_id, code}`. One owner at a time; a second owner must be
 invited or the first must unclaim.
 
@@ -165,13 +214,15 @@ invited or the first must unclaim.
 | POST | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` | Accounts and sessions |
 | POST | `/auth/password/forgot`, `/auth/password/reset` | Email reset link |
 | POST | `/mqtt/token` | Short-lived MQTT JWT and broker URLs |
-| GET | `/devices` | The user's devices of all products: id, product, model, name, role, online |
+| GET | `/products` | Public product list (id, name, web path, signup open), used by apps for branding |
+| GET | `/devices?product=<id>` | The user's devices (all products, or one): id, product, model, name, role, online |
 | PATCH | `/devices/{id}` | Rename |
 | POST | `/devices/claim` | Claim with a code |
 | DELETE | `/devices/{id}` | Unclaim (owner) or leave (guest) |
 | POST / DELETE | `/devices/{id}/share` | Invite / remove a user |
 | GET | `/ota/{product}/{model}/{channel}` | Current release manifest |
-| * | `/admin/…` | Users, devices, releases, audit log (admin role) |
+| * | `/admin/products`, `/admin/products/{id}/acl` | Create/edit products and ACL templates (platform admin) |
+| * | `/admin/…` | Users, devices, releases, audit log (admin role; can be limited to one product) |
 
 All under `/api/v1`. JSON. Access token in `Authorization: Bearer`. Web pages keep the refresh token in an
 `HttpOnly; Secure; SameSite=Strict` cookie; native apps in the Keychain / Keystore.
@@ -200,14 +251,36 @@ All under `/api/v1`. JSON. Access token in `Authorization: Bearer`. Web pages ke
 
 **Evapo**: no live cloud yet. The ESP32 cloud client is built against this design from the start.
 
-## 9. Sizing and operations
+## 9. Adding a product
 
-- Pilot: 2 vCPU / 2 GB. Low thousands of devices: 2 vCPU / 4 GB. MQTT traffic of both products is tiny; Postgres and
+A new project joins without backend code changes:
+
+1. **Pick the keys**: product `id`, `topic_root`, `id_prefix`, `web_path` (all unique; check `GET /admin/products`).
+2. **Pick device auth**: `mtls` (preferred: ESP-IDF with a client certificate) or `password` (ESPHome and other
+   clients that cannot hold a certificate). Plain MQTT is never offered.
+3. **Pick a claim mode**: `display` if the device has a screen or a local web UI, otherwise `label`.
+4. **Write the topic contract** in the product's own repo, using the platform conventions (§3.2): `status` with last
+   will, `claim/offer`, subscribe to `sys/#`. Everything else under `<root>/<id>/` is yours.
+5. **Write the ACL templates** (`device`, `owner`, `guest` rows, §3.3): device publishes state, users publish commands,
+   never both on the same topic. The admin API rejects patterns outside `{root}/{id}/`.
+6. **Register it**: `POST /admin/products` and `/admin/products/{id}/acl` (or the admin CLI), plus `product_model` rows.
+7. **Provision units** with the shared flash-station tool: it reads the product row and generates the id, credentials
+   (certificate CSR or password) and the claim label if needed.
+8. **Apps**: log in with the shared API, call `/mqtt/token`, filter `/devices?product=<id>`. A web app is deployed
+   as static files under `/<web_path>/`.
+9. **OTA** (optional): upload releases to the product's channels; devices handle `sys/ota`.
+
+A product never needs its own broker, database or login. If one outgrows the shared box, the same stack can be
+deployed per product from the same repo, because nothing in it is product-specific.
+
+## 10. Sizing and operations
+
+- Pilot: 2 vCPU / 2 GB. Low thousands of devices: 2 vCPU / 4 GB. MQTT traffic of the current products is tiny; Postgres and
   the API are the main memory users.
 - One `docker compose` file; certbot on the host; deploy over SSH like `LG-remote/server/deploy.sh`.
 - Health: `/api/healthz`, Mosquitto `$SYS` stats, disk and certificate expiry alerts.
 
-## 10. Risks and open points
+## 11. Risks and open points
 
 - **mosquitto-go-auth maintenance**: releases are old; active maintenance not confirmed. Fallbacks: a small custom
   Mosquitto plugin (C, PostgreSQL), or EMQX (now under a Business Source License, terms to check).
