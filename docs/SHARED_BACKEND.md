@@ -177,7 +177,8 @@ metadata stores it in its own topics or in a future `device.attrs jsonb`.
 - **Evapo ESP32**: TLS to `:8884` with its client certificate; it verifies the server with the ISRG Root X1 and X2
   certificates bundled in the firmware. Mosquitto `use_identity_as_username true` makes the certificate CN the username.
 - **LG board**: TLS to `:8883`, username = device id, password from the factory partition
-  (`LG-remote/future/factory-credentials`). Ship ISRG Root X1 and X2 in the firmware.
+  (a 256-byte blob `<device id>\n<password>\n`, zero padded, written by `iotctl device add` to `out/<id>/unit.bin`;
+  the firmware reads it at boot). Ship ISRG Root X1 and X2 in the firmware.
 - Both publish `status` = `online`, last will `offline`, retained.
 
 ### 5.3 Claiming
@@ -192,7 +193,7 @@ metadata stores it in its own topics or in a future `device.attrs jsonb`.
    The device shows *Connected to <email>* (masked).
 4. Claim attempts are rate limited per user and per IP (5 per 10 min).
 
-**Label claim** (`claim_mode = label`, e.g. LG): as in `LG-remote/future`: QR = `<product id>:<device id>:<code>`, the hash is written to `device.label_claim_hash`
+**Label claim** (`claim_mode = label`, e.g. LG): QR = `<product id>:<device id>:<code>`, the hash is written to `device.label_claim_hash`
 at the flash station. `POST /api/v1/devices/claim {device_id, code}`. One owner at a time; a second owner must be
 invited or the first must unclaim.
 
