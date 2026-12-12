@@ -67,7 +67,7 @@ void settings_defaults(app_settings_t *s)
     s->tz_auto = true;
     s->weather_enabled = true;
     s->mqtt_ha_discovery = true;
-    snprintf(s->mqtt_base, sizeof(s->mqtt_base), "irrig/%02x%02x%02x", mac[3], mac[4], mac[5]);
+    snprintf(s->mqtt_base, sizeof(s->mqtt_base), "evapo/%02x%02x%02x", mac[3], mac[4], mac[5]);
     s->manual_default_min = 10;
 }
 

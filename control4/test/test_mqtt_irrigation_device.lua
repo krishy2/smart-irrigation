@@ -112,15 +112,15 @@ local d = Device.new({
   end,
 })
 d:setBase("a1b2c3")
-T.eq("a bare id gets the irrig/ prefix", d.base, "irrig/a1b2c3")
+T.eq("a bare id gets the evapo/ prefix", d.base, "evapo/a1b2c3")
 local subs = table.concat(d:subscriptions(), " ")
-T.contains("subscribes to state", subs, "irrig/a1b2c3/state")
-T.contains("subscribes to zone states", subs, "irrig/a1b2c3/zone/4/state")
-T.contains("subscribes to program configs", subs, "irrig/a1b2c3/config/program/8")
-T.contains("subscribes to config results", subs, "irrig/a1b2c3/config/result")
+T.contains("subscribes to state", subs, "evapo/a1b2c3/state")
+T.contains("subscribes to zone states", subs, "evapo/a1b2c3/zone/4/state")
+T.contains("subscribes to program configs", subs, "evapo/a1b2c3/config/program/8")
+T.contains("subscribes to config results", subs, "evapo/a1b2c3/config/result")
 
 d:startZone(2, 300)
-T.eq("zone on", pubs[#pubs].topic, "irrig/a1b2c3/cmd/zone/2")
+T.eq("zone on", pubs[#pubs].topic, "evapo/a1b2c3/cmd/zone/2")
 T.eq("zone on payload", JSON:decode(pubs[#pubs].payload), { action = "on", duration = 300 })
 d:runProgram(1, false)
 T.eq("run program without weather", JSON:decode(pubs[#pubs].payload), { action = "run", adjust = false })
@@ -130,19 +130,19 @@ d:setRainSensor(true, 3600)
 T.eq(
   "rain sensor",
   { pubs[#pubs].topic, JSON:decode(pubs[#pubs].payload).wet },
-  { "irrig/a1b2c3/cmd/sensor/rain", true }
+  { "evapo/a1b2c3/cmd/sensor/rain", true }
 )
 local _, req = d:configure("program/2", { enabled = false })
-T.eq("config change topic", pubs[#pubs].topic, "irrig/a1b2c3/cmd/config/program/2")
+T.eq("config change topic", pubs[#pubs].topic, "evapo/a1b2c3/cmd/config/program/2")
 T.eq("config change carries req", JSON:decode(pubs[#pubs].payload).req, req)
 
-d:onMessage("irrig/a1b2c3/status", "online")
+d:onMessage("evapo/a1b2c3/status", "online")
 T.eq("online event", evs[#evs], "Device Online")
-d:onMessage("irrig/a1b2c3/info", '{"model":"SONOFF-4CH","fw":"0.1.0","ip":"192.168.1.50","zones":4,"api":1}')
+d:onMessage("evapo/a1b2c3/info", '{"model":"SONOFF-4CH","fw":"0.1.0","ip":"192.168.1.50","zones":4,"api":1}')
 T.eq("zone count from info", d:zoneCount(), 4)
 T.contains("info text", d:infoText(), "SONOFF-4CH fw 0.1.0")
 d:onMessage(
-  "irrig/a1b2c3/state",
+  "evapo/a1b2c3/state",
   '{"mode":"auto","rain_delay_until":null,"running":{"phase":"run","zone":3,"program":1,"remaining":312,"queue_remaining":900},'
     .. '"zones":[{"id":3,"on":true,"remaining":312}],"next_run":{"at":"2026-12-13T05:30","program":1}}'
 )
@@ -150,36 +150,36 @@ T.eq("watering", d:isWatering(), true)
 T.eq("active zones", d:activeZones(), { 3 })
 T.eq("remaining", d:remaining(), 312)
 T.contains("status text", d:statusText(), "run zone 3, 5:12 left, 15 min queued")
-d:onMessage("irrig/a1b2c3/config/program/1", '{"id":1,"name":"Morning","enabled":true}')
+d:onMessage("evapo/a1b2c3/config/program/1", '{"id":1,"name":"Morning","enabled":true}')
 T.eq("program name from config", d:currentProgram(), "Morning")
-d:onMessage("irrig/a1b2c3/zone/3/state", '{"id":3,"on":false,"remaining":0}')
-d:onMessage("irrig/a1b2c3/state", '{"mode":"rain_delay","rain_delay_until":"2026-12-14","running":{"phase":"idle"}}')
+d:onMessage("evapo/a1b2c3/zone/3/state", '{"id":3,"on":false,"remaining":0}')
+d:onMessage("evapo/a1b2c3/state", '{"mode":"rain_delay","rain_delay_until":"2026-12-14","running":{"phase":"idle"}}')
 T.eq("idle", d:isWatering(), false)
 T.eq("rain delay", d:rainDelayUntil(), "2026-12-14")
 d:onMessage(
-  "irrig/a1b2c3/state",
+  "evapo/a1b2c3/state",
   '{"mode":"auto","running":{"phase":"idle"},"season":{"dormant":true,"tmax7":11.2,"et07":0.8}}'
 )
 T.eq("winter shutdown", d:dormant(), true)
 T.contains("season text", d:seasonText(), "Winter shutdown, 7-day high 11.2 C")
-d:onMessage("irrig/a1b2c3/weather", '{"et0":4.1,"rain_fc":0.0,"factor":92,"skip":null}')
+d:onMessage("evapo/a1b2c3/weather", '{"et0":4.1,"rain_fc":0.0,"factor":92,"skip":null}')
 T.eq("weather factor", { d:weatherFactor(), d:weatherSkip() }, { 92, false })
-d:onMessage("irrig/a1b2c3/event", '{"type":"zone_start","zone":2,"source":"schedule"}')
+d:onMessage("evapo/a1b2c3/event", '{"type":"zone_start","zone":2,"source":"schedule"}')
 T.eq("zone_start -> Zone Started", evs[#evs], "Zone Started:2")
-d:onMessage("irrig/a1b2c3/event", '{"type":"safety_stop","zone":2}')
+d:onMessage("evapo/a1b2c3/event", '{"type":"safety_stop","zone":2}')
 T.eq("safety_stop -> Safety Stop", evs[#evs], "Safety Stop:2")
-d:onMessage("irrig/a1b2c3/config/result", JSON:encode({ req = req, ok = false, target = "program/2", error = "bad" }))
+d:onMessage("evapo/a1b2c3/config/result", JSON:encode({ req = req, ok = false, target = "program/2", error = "bad" }))
 T.eq("result for our change kept", d.lastResult.error, "bad")
-d:onMessage("irrig/a1b2c3/config/result", '{"req":"web-1","ok":true,"target":"system"}')
+d:onMessage("evapo/a1b2c3/config/result", '{"req":"web-1","ok":true,"target":"system"}')
 T.eq("someone else's result ignored", d.lastResult.error, "bad")
-d:onMessage("irrig/a1b2c3/config/program/1", "")
+d:onMessage("evapo/a1b2c3/config/program/1", "")
 T.eq("deleted program cleared", d.config.programs[1], nil)
-T.falsy("other devices ignored", d:onMessage("irrig/ffffff/state", "{}"))
+T.falsy("other devices ignored", d:onMessage("evapo/ffffff/state", "{}"))
 
 -- Import
-d:onMessage("irrig/a1b2c3/config/zones", '[{"id":1,"name":"Lawn"},{"id":2,"name":"Hedge"}]')
+d:onMessage("evapo/a1b2c3/config/zones", '[{"id":1,"name":"Lawn"},{"id":2,"name":"Hedge"}]')
 d:onMessage(
-  "irrig/a1b2c3/config/program/2",
+  "evapo/a1b2c3/config/program/2",
   JSON:encode({
     id = 2,
     name = "Evening",
@@ -191,11 +191,11 @@ d:onMessage(
   })
 )
 d:onMessage(
-  "irrig/a1b2c3/config/system",
+  "evapo/a1b2c3/config/system",
   '{"max_zone_runtime":7200,"et0_reference":6,"skip":{"freeze":false,"rain_forecast_mm":3},'
     .. '"dormancy":{"mode":"dates","tmax_c":15,"et0_mm":1.0,"margin_c":3,"resume_days":3,"from":"11-15","to":"03-01"}}'
 )
-d:onMessage("irrig/a1b2c3/config/location", '{"lat":32.8872,"lon":13.1913,"weather_enabled":true}')
+d:onMessage("evapo/a1b2c3/config/location", '{"lat":32.8872,"lon":13.1913,"weather_enabled":true}')
 local props = d:importProperties()
 T.eq("zone name", props["Zone 2 Name"], "Hedge")
 T.eq("program 2", {
@@ -247,7 +247,7 @@ C4.UpdateProperty = function(_, name, value)
   Properties[name] = value
 end
 Properties["Log Level"] = "2 - Warning"
-Properties["Device Topic"] = "irrig/a1b2c3"
+Properties["Device Topic"] = "evapo/a1b2c3"
 ShimSetDevices({
   [900] = { deviceName = "MQTT Broker", driverFileName = "cp_mqtt_broker.c4z" },
   [12345] = { deviceName = "Irrigation", driverFileName = "cp_mqtt_irrigation.c4z" },
@@ -269,17 +269,17 @@ for _, m in ipairs(sent) do
     subscribedTopics[m.params.topic] = true
   end
 end
-T.truthy("subscribed to the device state", subscribedTopics["irrig/a1b2c3/state"])
+T.truthy("subscribed to the device state", subscribedTopics["evapo/a1b2c3/state"])
 T.falsy("no Tasmota topics", subscribedTopics["tele//LWT"] or subscribedTopics["stat//RESULT"])
 T.eq("no Tasmota safety Backlog in device mode", #published(), 0)
 
 -- Retained config arrives: the first time, the driver imports it.
 T.capture(function()
-  ExecuteCommand("MQTT_MESSAGE", { topic = "irrig/a1b2c3/status", payload = "online" })
-  ExecuteCommand("MQTT_MESSAGE", { topic = "irrig/a1b2c3/info", payload = '{"model":"SONOFF-4CH","zones":4,"api":1}' })
-  ExecuteCommand("MQTT_MESSAGE", { topic = "irrig/a1b2c3/config/rev", payload = "17" })
+  ExecuteCommand("MQTT_MESSAGE", { topic = "evapo/a1b2c3/status", payload = "online" })
+  ExecuteCommand("MQTT_MESSAGE", { topic = "evapo/a1b2c3/info", payload = '{"model":"SONOFF-4CH","zones":4,"api":1}' })
+  ExecuteCommand("MQTT_MESSAGE", { topic = "evapo/a1b2c3/config/rev", payload = "17" })
   ExecuteCommand("MQTT_MESSAGE", {
-    topic = "irrig/a1b2c3/config/program/1",
+    topic = "evapo/a1b2c3/config/program/1",
     payload = JSON:encode({
       id = 1,
       name = "Morning",
@@ -302,7 +302,7 @@ T.capture(function()
   OnPropertyChanged("Program 1 Zones")
 end)
 local p = published()[1]
-T.eq("a program edit goes to the device", p and p.topic, "irrig/a1b2c3/cmd/config/program/1")
+T.eq("a program edit goes to the device", p and p.topic, "evapo/a1b2c3/cmd/config/program/1")
 T.eq("with the new steps", p and JSON:decode(p.payload).steps[2], { zone = 2, duration = 300 })
 T.eq("not retained", p and p.retain, "false")
 
@@ -318,14 +318,14 @@ for _, m in ipairs(published()) do
   topics[#topics + 1] = m.topic .. " " .. m.payload
 end
 local all = table.concat(topics, "\n")
-T.contains("Start Zone", all, 'irrig/a1b2c3/cmd/zone/3 {"action":"on","duration":120}')
-T.contains("Run Program", all, "irrig/a1b2c3/cmd/program/1")
-T.contains("Rain delay rounded up to days", all, 'irrig/a1b2c3/cmd/rain_delay {"days":2}')
-T.contains("Stop All", all, "irrig/a1b2c3/cmd/stop_all")
+T.contains("Start Zone", all, 'evapo/a1b2c3/cmd/zone/3 {"action":"on","duration":120}')
+T.contains("Run Program", all, "evapo/a1b2c3/cmd/program/1")
+T.contains("Rain delay rounded up to days", all, 'evapo/a1b2c3/cmd/rain_delay {"days":2}')
+T.contains("Stop All", all, "evapo/a1b2c3/cmd/stop_all")
 
 T.capture(function()
   ExecuteCommand("MQTT_MESSAGE", {
-    topic = "irrig/a1b2c3/state",
+    topic = "evapo/a1b2c3/state",
     payload = '{"mode":"auto","running":{"phase":"run","zone":2,"program":1,"remaining":60},"zones":[{"id":2,"on":true,"remaining":60}]}',
   })
 end)

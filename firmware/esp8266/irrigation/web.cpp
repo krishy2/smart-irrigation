@@ -574,7 +574,7 @@ static void ota_upload()
         if (total && total > space + 1024) {
             char msg[160];
             snprintf(msg, sizeof(msg),
-                     "Image too large for one step (%u KB free). Upload irrigation-minimal.bin.gz first, then this image.",
+                     "Image too large for one step (%u KB free). Upload evapo-minimal.bin.gz first, then this image.",
                      space / 1024);
             s_ota_error = msg;
             return;

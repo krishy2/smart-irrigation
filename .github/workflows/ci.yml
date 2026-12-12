@@ -62,7 +62,7 @@ jobs:
         with:
           name: firmware-${{ matrix.name }}
           path: |
-            firmware/esp32/build-${{ matrix.name }}/irrigation.bin
+            firmware/esp32/build-${{ matrix.name }}/evapo.bin
             firmware/esp32/build-${{ matrix.name }}/bootloader/bootloader.bin
             firmware/esp32/build-${{ matrix.name }}/partition_table/partition-table.bin
 
@@ -90,5 +90,5 @@ jobs:
         with:
           name: firmware-sonoff-4ch
           path: |
-            firmware/esp8266/build/irrigation.bin
-            firmware/esp8266/build/irrigation-minimal.bin
+            firmware/esp8266/build/evapo.bin
+            firmware/esp8266/build/evapo-minimal.bin

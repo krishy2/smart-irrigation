@@ -56,7 +56,7 @@ void settings_defaults(app_settings_t *s)
     s->loc.tz_auto = true;
     s->loc.weather_enabled = true;
     s->mqtt_ha_discovery = true;
-    snprintf(s->mqtt_base, sizeof(s->mqtt_base), "irrig/%s", g_device_id);
+    snprintf(s->mqtt_base, sizeof(s->mqtt_base), "evapo/%s", g_device_id);
     s->manual_default_min = 10;
 }
 

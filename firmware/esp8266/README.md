@@ -32,7 +32,7 @@ Arduino ESP8266 core 3.1.2 + [makeEspArduino](https://github.com/plerup/makeEspA
 ```sh
 cd firmware/esp8266
 make tools      # once: core 3.1.2, toolchain, makeEspArduino, cJSON into .deps/
-make            # build/irrigation.bin(.gz), build/irrigation-minimal.bin(.gz), size report
+make            # build/evapo.bin(.gz), build/evapo-minimal.bin(.gz), size report
 make flash PORT=/dev/ttyUSB0
 ```
 
@@ -48,8 +48,8 @@ Flash layout `1M64`: sketch area 0x0–0xEB000 (940 KB), LittleFS 64 KB (0xEB000
 
 | Image | .bin | .bin.gz |
 |---|---|---|
-| `irrigation.bin` (full) | 420.1 KB | 312.0 KB |
-| `irrigation-minimal.bin` | 310.0 KB | 225.3 KB |
+| `evapo.bin` (full) | 420.1 KB | 312.0 KB |
+| `evapo-minimal.bin` | 310.0 KB | 225.3 KB |
 
 | OTA path | Fits | Free after |
 |---|---|---|
@@ -64,16 +64,16 @@ RAM: static 45.1 KB of 80 KB (minimal 29.1 KB). IRAM 60.9 / 64 KB (92%, mostly t
 
 OTA on the ESP8266 is copy-based: the new image is staged in the free space after the running one, then eboot copies (and decompresses `.gz`) it to 0x0. So running + new must fit in 940 KB.
 
-- **Normal update:** Settings → Firmware → upload `irrigation.bin.gz` (or `.bin`). Refused while a zone is running.
-- **Two-step (when the image no longer fits next to itself):** upload `irrigation-minimal.bin.gz`; the device reboots into a small upload page (relays off, same Wi-Fi); upload `irrigation.bin.gz` there. The configuration in LittleFS is kept. The UI says when this is needed.
+- **Normal update:** Settings → Firmware → upload `evapo.bin.gz` (or `.bin`). Refused while a zone is running.
+- **Two-step (when the image no longer fits next to itself):** upload `evapo-minimal.bin.gz`; the device reboots into a small upload page (relays off, same Wi-Fi); upload `evapo.bin.gz` there. The configuration in LittleFS is kept. The UI says when this is needed.
 
 ## Migrating from Tasmota
 
 Tasmota accepts our images through **Firmware Upgrade → Upgrade by file upload**: same bootloader, it checks only the magic byte (0xE9, or 0x1F for gzip) and the flash size in the header (1 MB, DOUT). Checked against the Tasmota source; **not tried on a device**.
 
 1. In Tasmota, open **Information** and note **Free Program Space**.
-2. If it is **≥ 313 KB**, upload `irrigation.bin.gz` directly. Tasmota 16.0.0 full (`tasmota.bin`, 651 KB) leaves about 348 KB on a 1 MB device, so this should work for a stock Tasmota.
-3. Otherwise upload `irrigation-minimal.bin.gz` (225 KB) first, then `irrigation.bin.gz` from the page it shows. No `tasmota-minimal` needed.
+2. If it is **≥ 313 KB**, upload `evapo.bin.gz` directly. Tasmota 16.0.0 full (`tasmota.bin`, 651 KB) leaves about 348 KB on a 1 MB device, so this should work for a stock Tasmota.
+3. Otherwise upload `evapo-minimal.bin.gz` (225 KB) first, then `evapo.bin.gz` from the page it shows. No `tasmota-minimal` needed.
 4. On its first boot the firmware gets Wi-Fi in this order:
    1. `local_config.h`, if you built with one;
    2. the SSID/password (and MQTT host/user/password) **imported from Tasmota's settings** left in flash;

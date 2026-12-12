@@ -165,7 +165,7 @@ export function seed(s: Scenario) {
   settings = {
     provisioned: !s.setup, device_name: info.name, wifi_ssid: s.setup ? '' : 'HomeNet', lat: 41.3874, lon: 2.1686,
     location_name: 'Demo garden', utc_offset: 3600, tz_auto: true, tz_name: 'Europe/Madrid', weather_enabled: true,
-    mqtt_enabled: true, mqtt_uri: 'mqtt://192.168.1.10:1883', mqtt_user: 'irrigation', mqtt_base: 'irrig/a13f2a',
+    mqtt_enabled: true, mqtt_uri: 'mqtt://192.168.1.10:1883', mqtt_user: 'irrigation', mqtt_base: 'evapo/a13f2a',
     mqtt_ha_discovery: true, mqtt_pass_set: true, manual_default_min: 10,
     tokens: [{ id: 0, name: 'Control4', scope: 1 }],
     irrigation: {

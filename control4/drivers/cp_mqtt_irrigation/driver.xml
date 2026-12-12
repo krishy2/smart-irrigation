@@ -159,7 +159,7 @@
         <name>Device Topic</name>
         <type>STRING</type>
         <default/>
-        <description>Base topic of the Evapo device, e.g. irrig/a1b2c3 (shown in its web page)</description>
+        <description>Base topic of the Evapo device, e.g. evapo/a1b2c3 (shown in its web page)</description>
       </property>
       <property>
         <name>Device Info</name>

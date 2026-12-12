@@ -4,11 +4,11 @@
 --- safety. The driver parametrizes it and sends live commands, following the
 --- Evapo MQTT v1 spec (docs/MQTT.md in krishy2/evapo):
 ---
----   state   irrig/<id>/status|info|state|zone/<n>/state|sensors|weather (retained)
----   events  irrig/<id>/event
----   config  irrig/<id>/config/rev|zones|programs|program/<n>|system|location (retained)
----   result  irrig/<id>/config/result {req, ok, target, rev, error}
----   cmds    irrig/<id>/cmd/... (never retained)
+---   state   evapo/<id>/status|info|state|zone/<n>/state|sensors|weather (retained)
+---   events  evapo/<id>/event
+---   config  evapo/<id>/config/rev|zones|programs|program/<n>|system|location (retained)
+---   result  evapo/<id>/config/result {req, ok, target, rev, error}
+---   cmds    evapo/<id>/cmd/... (never retained)
 ---
 --- Pure Lua: no Control4 calls.
 
@@ -297,11 +297,11 @@ function Device:_log(level, fmt, ...)
   end
 end
 
---- @param base string "irrig/a1b2c3"
+--- @param base string "evapo/a1b2c3"
 function Device:setBase(base)
   base = trim(base):gsub("/+$", "")
   if base ~= "" and not base:find("/", 1, true) then
-    base = "irrig/" .. base -- just the id was typed
+    base = "evapo/" .. base -- just the id was typed
   end
   if base ~= self.base then
     self.base = base
