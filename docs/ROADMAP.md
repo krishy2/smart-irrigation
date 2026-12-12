@@ -1,16 +1,16 @@
 # Roadmap
 
-Ordered so Chris can field-test at home early on the Sonoff, while the product hardware is chosen.
+ESP32 standalone product first; integrations (Home Assistant, Control4, cloud) come after the device works on its own. The Sonoff 4CH R2 stays on Tasmota and is not part of this roadmap.
 
 | # | Milestone | Output | Done when |
 |---|---|---|---|
 | M0 | Design | These docs, repo layout | PR merged |
 | M1 | Core engine | `core/` portable C: model, scheduler, cycle/soak, skip rules, water balance; host unit tests + CLI simulator replaying a season of Open-Meteo data | Tests pass in CI; simulated season looks sane |
-| M2 | Sonoff 4CH R2 test firmware | `firmware/sonoff4ch/`: core + API subset + local MQTT + Open-Meteo + minimal page + OTA | Running Chris's 4 zones for 2 weeks without manual intervention |
-| M3 | ESP32 firmware base | `firmware/esp32/` on the chosen board: HAL, Wi-Fi/AP setup, NVS, API, WebSocket, both MQTT clients, embedded broker, OLED, OTA (local) | Feature parity with M2 + OLED + AP setup |
+| M2 | Dev board bring-up | Chosen ESP32 board: relays, inputs, OLED, 24 VAC supply, HAL drivers | All outputs/inputs work from a test build |
+| M3 | ESP32 standalone firmware | `firmware/esp32/`: core engine, Wi-Fi/AP setup, NVS, API, WebSocket, local MQTT + HA discovery, OLED, OTA (local) | Running Chris's zones for 2 weeks without manual intervention |
 | M4 | Web UI | `webui/`: setup wizard, dashboard, manual, zones, sequence editor, history, settings | Full setup and editing from a phone without other tools |
 | M5 | Weather and sensors | Open-Meteo on ESP32, skip rules, rain sensor, BME280, flow meter alarms | Season simulation and live runs agree |
-| M6 | Control4 driver | `control4/`: MQTT transport, HTTP fallback, commands/events/variables, zone proxies, WebView | Tested on Chris's Control4 system |
+| M6 | Control4 driver (optional integration) | `control4/`: MQTT transport (embedded broker), HTTP fallback, commands/events/variables, zone proxies, WebView | Tested on Chris's Control4 system |
 | M7 | Cloud relay | `cloud/`: broker, backend, claim flow, hosted UI, OTA manifest | Remote control from mobile data; OTA rolled out to 2 devices |
 | M8 | Productisation | Secure boot + flash encryption, factory provisioning script, labels, 8-zone variant, soil moisture, docs for installers, CE/RED (ESP32 module is pre-certified, end product still needs a declaration) | First client installation |
 

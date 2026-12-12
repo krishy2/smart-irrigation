@@ -1,6 +1,8 @@
 # Can the ESP8285 (Sonoff 4CH R2, 1 MB) run the product firmware?
 
-**Verdict: no for the product, yes for a reduced test-bed firmware.** The ESP8285 can run the core engine, local MQTT, a small web page, Open-Meteo and OTA. It cannot hold the full web UI together with OTA, cannot reliably run two TLS connections, and has no secure boot or flash encryption. The product stays on ESP32 (S3).
+**Verdict: no.** It cannot hold the full web UI together with OTA, cannot reliably run two TLS connections, and has no secure boot or flash encryption. The product is ESP32 (S3).
+
+**Decision (2026-12-12):** the Sonoff stays on stock Tasmota as a plain relay board. No custom firmware for it in this repo. Its Control4 integration is a separate track.
 
 ## Flash (1 MB)
 
@@ -50,20 +52,3 @@ The ESP8266/8285 has no secure boot, no flash encryption and no hardware crypto.
 - 4 relays only. Master valve/pump costs one zone.
 - Single core at 80/160 MHz; TLS handshake blocks for ~1–2 s (watchdog-safe if handled carefully).
 - Arduino-ESP8266 is in maintenance mode; ESP8266_RTOS_SDK is deprecated by Espressif.
-
-## What the Sonoff firmware will do
-
-| Feature | Sonoff 4CH R2 |
-|---|---|
-| Core engine (same C library as product) | Yes |
-| Programs, cycle/soak, skip rules, ET adjustment | Yes |
-| REST API (same as product) | Yes, subset |
-| Local MQTT (plain, LAN) incl. HA discovery | Yes |
-| Open-Meteo | Yes, one TLS session at a time (or plain HTTP if accepted by Open-Meteo, to verify) |
-| AP fallback + setup page | Yes, minimal HTML (~10 KB) |
-| Full SPA / sequence editor | Served from a PC or the cloud UI, talking to the device API |
-| Cloud relay (mTLS) | No |
-| OTA | Yes, signed with an MD5/SHA check, not secure boot |
-| Display | No (none on board) |
-
-If the full UI on the Sonoff becomes important, replacing the flash chip with 4 MB (25Q32) removes the flash limit but not the RAM or security limits.

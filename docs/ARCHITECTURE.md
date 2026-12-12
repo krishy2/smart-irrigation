@@ -4,13 +4,14 @@ Status: draft v0.1 (2026-12-12). Hardware board not selected yet, so the hardwar
 
 ## 1. Goals
 
-A weather-aware irrigation controller sold to clients in 4-zone and 8-zone variants.
+A weather-aware irrigation controller sold to clients in 4-zone and 8-zone variants, built on ESP32.
 
-- Runs standalone. No cloud, internet or Control4 is required to water on schedule.
+- **Standalone product.** No cloud, internet, Control4 or Home Assistant is required to water on schedule.
+- **Integrations are optional add-ons**: Control4, Home Assistant and any other MQTT-capable system.
 - Set up from any phone, tablet or Control4 touchscreen via the device's own web page. Falls back to a Wi-Fi access point when it has no network.
 - Adjusts run times from the local weather forecast (Open-Meteo, FAO-56 ET₀).
 - Full sequence (program) editor.
-- Integrates with anything through MQTT, and natively with Control4.
+- Integrates through MQTT (generic), Home Assistant discovery, and a Control4 driver.
 - Remote access for clients without Control4.
 - Optional add-ons: rain sensor, flow meter, temperature/barometric sensor, soil moisture.
 
@@ -19,16 +20,15 @@ A weather-aware irrigation controller sold to clients in 4-zone and 8-zone varia
 | Target | Role | Firmware | Notes |
 |---|---|---|---|
 | **ESP32 controller** (4 / 8 zones) | The product | Custom, ESP-IDF (C) | Board TBD. Tasmota rejected: GPL licence conflicts with closed product firmware. |
-| **Sonoff 4CH R2** (ESP8285, 1 MB flash) | Dev/field test bed at Chris's home | Separate lightweight firmware, Arduino-ESP8266 core via PlatformIO | Same API and MQTT topics as the product, reduced UI. Not viable as product: see [ESP8285_ASSESSMENT.md](ESP8285_ASSESSMENT.md). |
 | **Web UI** | Local and remote UI | Preact + Vite SPA, gzipped into firmware | One codebase for device, cloud and Control4 WebView. |
 | **Control4 driver** | C4 integration | DriverWorks (Lua) `.c4z` | MQTT transport (HTTP fallback), native controls plus WebView for the editor. |
 | **Cloud relay** | Remote access, fleet OTA | MQTT broker + small backend | Optional per client. |
 
-The irrigation logic lives in one **portable C library** (`core/`), with no ESP-IDF or Arduino dependency. Both firmwares link it, and it is unit-tested on a PC. This keeps the Sonoff and the product behaving identically.
+The irrigation logic lives in a **portable C library** (`core/`) with no ESP-IDF dependency, so it is unit-tested and simulated on a PC before it touches hardware.
 
-### Sonoff limits
+### Out of scope: Sonoff 4CH R2
 
-Verdict with numbers in [ESP8285_ASSESSMENT.md](ESP8285_ASSESSMENT.md). In short: ~480 KB per OTA image, ~40 KB free heap, one TLS session at a time, no secure boot. The Sonoff build ships the core engine, REST API subset, local MQTT, Open-Meteo, OTA and a minimal page; the full editor UI runs from a PC or the cloud against the device API. 4 relays: master valve/pump costs a zone.
+Chris's Sonoff 4CH R2 (ESP8285, 1 MB) stays on stock Tasmota as a plain relay board, with its own Control4 integration handled in a separate track. It does not run this firmware. Why the ESP8285 cannot be the product: [ESP8285_ASSESSMENT.md](ESP8285_ASSESSMENT.md).
 
 ## 3. Block diagram
 
@@ -109,7 +109,8 @@ Summary: programs are sequences of zone steps with start times, day rules, cycle
 
 - **HTTP/WebSocket API**: [HTTP_API.md](HTTP_API.md). The SPA, Control4 driver and cloud all use the same API.
 - **MQTT**: [MQTT.md](MQTT.md). Includes Home Assistant discovery.
-- **Control4**: [CONTROL4.md](CONTROL4.md).
+- **Control4** (optional): [CONTROL4.md](CONTROL4.md).
+- **Home Assistant** (optional): MQTT discovery, see [MQTT.md](MQTT.md).
 
 ## 7. Provisioning, remote access, security, OTA
 
@@ -128,7 +129,6 @@ Summary: programs are sequences of zone steps with start times, day rules, cycle
 ```
 core/              portable C engine + host unit tests (Unity/CMake)
 firmware/esp32/    ESP-IDF project (product)
-firmware/sonoff4ch/ PlatformIO project (test bed)
 webui/             Preact SPA
 control4/          DriverWorks driver
 cloud/             relay backend + broker config

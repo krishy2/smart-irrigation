@@ -1,6 +1,6 @@
 # Control4 driver
 
-DriverWorks (Lua) driver, packaged as `.c4z`. Primary transport: **MQTT**, per Chris's decision.
+Optional integration for the ESP32 controller. DriverWorks (Lua) driver, packaged as `.c4z`. Primary transport: **MQTT**, per Chris's decision. (The Tasmota Sonoff has its own separate driver track.)
 
 ## Transport
 
@@ -14,8 +14,6 @@ DriverWorks (Lua) driver, packaged as `.c4z`. Primary transport: **MQTT**, per C
 ### Fallback: HTTP + WebSocket
 
 For OS versions before 3.3, or sites where MQTT is blocked: `C4:urlGet`/`urlPost` against the [HTTP API](HTTP_API.md) plus a WebSocket (or polling every 5 s) for state. Same driver, chosen in a property. Both paths share one Lua state model, so features are identical.
-
-The Sonoff test bed has no embedded broker (RAM), so it is tested with an external broker or the HTTP fallback.
 
 ## What the driver exposes
 
