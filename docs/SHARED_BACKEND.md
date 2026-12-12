@@ -3,14 +3,15 @@
 One backend for all our connected products: accounts, device registry, claiming, MQTT broker, API, web apps and OTA.
 It is product-agnostic: a product is a row in the product registry plus its ACL templates, so new projects join
 without backend code changes (see [Adding a product](#9-adding-a-product)). The first two products are **LG Remote**
-and **Evapo**; each has a native app and a web page. The same file lives in both repositories:
-`LG-remote/docs/SHARED_BACKEND.md` and `evapo/docs/SHARED_BACKEND.md`. Keep them identical.
+and **Evapo**; each has a native app and a web page. The same file lives in three repositories:
+`controlpro-iot-cloud/docs/SHARED_BACKEND.md` (the code), `LG-remote/docs/SHARED_BACKEND.md` and
+`evapo/docs/SHARED_BACKEND.md`. Keep them identical.
 
 > - Code: **`krishy2/controlpro-iot-cloud`** (private).
 > - Hostname: **`mqtt.control-pro.co.uk`** for everything, with `lg-mqtt.control-pro.co.uk` kept as an alias
 >   (both names on the certificate), so shipped LG apps and boards keep working.
 
-Status: design. Nothing in this document is deployed yet. The live LG broker is still `LG-remote/server`
+Status: pilot stack in `controlpro-iot-cloud` (broker, database, product registry, device CA, admin CLI; API not built yet). Nothing is deployed yet. The live LG broker is still `LG-remote/server`
 (see [Migration](#8-migration)).
 
 ## 1. Rules
@@ -168,7 +169,8 @@ metadata stores it in its own topics or in a future `device.attrs jsonb`.
    `mqtts://<host>:8883` for native apps, `wss://<host>/mqtt` for browsers.
 3. The client connects to MQTT with the JWT as username (go-auth `jwt` backend, `local` mode, user field = `sub`).
    Before `exp`, it fetches a new token and reconnects. A disabled user gets no new token, so it is cut off within 10 min.
-4. The client subscribes to the topics of `GET /api/v1/devices` (or `lg/+/…` wildcards: the ACL filters delivery).
+4. The client subscribes per device, to the topics of `GET /api/v1/devices`. Wildcards across devices (`lg/+/…`) are
+   expected to be refused (go-auth checks the subscription filter against the ACL rows; verify in the pilot).
 
 ### 5.2 Device connection
 
