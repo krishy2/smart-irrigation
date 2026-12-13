@@ -160,6 +160,63 @@ void irr_json_state_extras(cJSON *st, const irr_engine_t *e, const irr_plan_src_
     cJSON_AddNumberToObject(p, "days_left", plan->days_left);
 }
 
+cJSON *irr_backup_build(const irr_config_t *cfg, const irr_location_t *loc, uint16_t manual_default_min,
+                        const irr_backup_meta_t *m)
+{
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddStringToObject(j, "format", IRR_BACKUP_FORMAT);
+    cJSON_AddNumberToObject(j, "v", 1);
+    cJSON_AddStringToObject(j, "product", m && m->product ? m->product : "evapo");
+    if (m && m->model) cJSON_AddStringToObject(j, "model", m->model);
+    if (m && m->fw) cJSON_AddStringToObject(j, "fw", m->fw);
+    cJSON_AddNumberToObject(j, "schema", IRR_BACKUP_SCHEMA);
+    if (m && m->created) cJSON_AddNumberToObject(j, "created", m->created);
+    if (m && m->device) cJSON_AddStringToObject(j, "device", m->device);
+    if (m && m->name) cJSON_AddStringToObject(j, "name", m->name);
+    if (m && m->reason) cJSON_AddStringToObject(j, "reason", m->reason);
+    if (m && m->req) cJSON_AddStringToObject(j, "req", m->req);
+    cJSON *d = cJSON_AddObjectToObject(j, "data");
+    cJSON_AddItemToObject(d, "config", irr_json_config(cfg));
+    if (loc) cJSON_AddItemToObject(d, "location", irr_json_location(loc));
+    cJSON_AddNumberToObject(d, "manual_default_min", manual_default_min);
+    return j;
+}
+
+const char *irr_backup_parse(const cJSON *j, const char *product, irr_config_t *cfg, irr_backup_extra_t *extra)
+{
+    if (!cJSON_IsObject(j)) return "backup must be an object";
+    if (extra) {
+        extra->has_location = false;
+        extra->has_manual = false;
+    }
+    const cJSON *fmt = cJSON_GetObjectItemCaseSensitive(j, "format");
+    if (!fmt) return irr_json_parse_config(j, cfg);       /* bare config (files from older firmware) */
+    if (!cJSON_IsString(fmt) || strcmp(fmt->valuestring, IRR_BACKUP_FORMAT) != 0) return "not a backup file";
+    const char *p = str_item(j, "product");
+    if (product && (!p || strcmp(p, product) != 0)) return "backup is for another product";
+    double d;
+    if (num_item(j, "schema", &d) && d > IRR_BACKUP_SCHEMA) return "backup is from newer firmware";
+    const cJSON *data = cJSON_GetObjectItemCaseSensitive(j, "data");
+    if (!cJSON_IsObject(data)) return "backup has no data";
+    const cJSON *c = cJSON_GetObjectItemCaseSensitive(data, "config");
+    if (!cJSON_IsObject(c)) return "backup has no config";
+    const cJSON *loc = cJSON_GetObjectItemCaseSensitive(data, "location");
+    irr_location_t l;
+    if (loc && extra) {
+        l = extra->location;
+        const char *err = irr_json_parse_location(loc, &l);
+        if (err) return err;
+    }
+    if (num_item(data, "manual_default_min", &d) && (d < 1 || d > 240)) return "manual_default_min out of range (1..240)";
+    const char *err = irr_json_parse_config(c, cfg);
+    if (err) return err;
+    if (extra) {
+        if (loc) { extra->location = l; extra->has_location = true; }
+        if (num_item(data, "manual_default_min", &d)) { extra->manual_default_min = (uint16_t)d; extra->has_manual = true; }
+    }
+    return NULL;
+}
+
 cJSON *irr_api_result_json(const irr_api_result_t *r, uint32_t rev)
 {
     cJSON *j = cJSON_CreateObject();

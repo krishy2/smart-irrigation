@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { api, refresh, useStore } from '../api';
+import { advanced, api, refresh, useStore } from '../api';
 import { Modal, Num, Toggle, toast } from '../components';
 import { t } from '../i18n';
 import type { Zone } from '../types';
@@ -87,8 +87,8 @@ function ZoneEditor({ zone, onClose }: { zone: Zone; onClose: () => void }) {
             <Toggle checked={z.use_master} onChange={(v) => set({ use_master: v })} />
           </div>
           <div class="setting">
-            <div><div class="k">{t('Output terminal')}</div><div class="d">{info?.ext_outputs?.length ? t('This unit or a zone extender') : t('Board has {0} outputs', info?.outputs ?? 0)}</div></div>
-            <select style={info?.ext_outputs?.length ? 'width:170px' : 'width:110px'} value={z.output} onChange={(e) => set({ output: +(e.target as HTMLSelectElement).value })}>
+            <div><div class="k">{t('Output terminal')}</div><div class="d">{!advanced() ? t('Set by the installer') : info?.ext_outputs?.length ? t('This unit or a zone extender') : t('Board has {0} outputs', info?.outputs ?? 0)}</div></div>
+            <select disabled={!advanced()} style={info?.ext_outputs?.length ? 'width:170px' : 'width:110px'} value={z.output} onChange={(e) => set({ output: +(e.target as HTMLSelectElement).value })}>
               {Array.from({ length: info?.outputs ?? 8 }, (_, i) => <option value={i}>{t('Output {0}', i + 1)}</option>)}
               {info?.ext_outputs?.map((o) => <option value={o.output}>{o.label}{o.online ? '' : t(' (offline)')}</option>)}
             </select>

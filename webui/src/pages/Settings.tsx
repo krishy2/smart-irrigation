@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { api, refresh, useStore } from '../api';
+import { advanced, api, refresh, useStore } from '../api';
 import { Modal, Num, Setting, SignalBars, Toggle, toast } from '../components';
 import { LANGS, lang, setLang, t, type Lang } from '../i18n';
 import { InstallButton, installed } from '../install';
@@ -8,7 +8,7 @@ import { dur } from '../util';
 import { LinkSettings } from './Link';
 
 export function SettingsPage() {
-  const { info, state } = useStore();
+  const { info, state, installer } = useStore();
   const [s, setS] = useState<Settings | null>(null);
   const [dirty, setDirty] = useState<Partial<Settings>>({});
   const [newToken, setNewToken] = useState<string | null>(null);
@@ -87,6 +87,8 @@ export function SettingsPage() {
 
   const hasChanges = Object.keys(dirty).length > 0 || mqttPass;
   const ext = info.role === 'extender';
+  const adv = advanced();     // false: client view, installer mode locked
+  const inst = installer;
   return (
     <div class="stack">
       <div class="page-head">
@@ -102,6 +104,13 @@ export function SettingsPage() {
               {LANGS.map(([v, l]) => <option value={v}>{l}</option>)}
             </select>
           </Setting>
+          {info.caps?.oled && (
+            <Setting k={t('Display language')} d={t('Text on the controller screen')}>
+              <select style="width:200px" value={s.lang ?? 'en'} onChange={(e) => set({ lang: (e.target as HTMLSelectElement).value as Lang })}>
+                {LANGS.map(([v, l]) => <option value={v}>{l}</option>)}
+              </select>
+            </Setting>
+          )}
           {!installed() && <Setting k={t('Home screen app')} d={t('Open Evapo like an app from your Home Screen.')}><InstallButton /></Setting>}
           <Setting k={t('Name')}><input type="text" style="width:200px" value={s.device_name} onInput={(e) => set({ device_name: (e.target as HTMLInputElement).value })} /></Setting>
           <Setting k={t('Wi-Fi')} d={info.network.ip}>
@@ -112,10 +121,10 @@ export function SettingsPage() {
               <a href={`http://${info.network.hostname}.local/`}><small>{info.network.hostname}.local</small></a>
             </Setting>
           )}
-          <Setting k={t('Board')} d={t('{0} outputs', info.outputs)}><small>{info.board}</small></Setting>
-          <Setting k={t('Firmware')} d={`${info.fw}${t(' · up {0}', dur(info.uptime))}${info.ota ? t(' · {0} KB free for updates', Math.floor(info.ota.free / 1024)) : ''}`}>
+          {adv && <Setting k={t('Board')} d={t('{0} outputs', info.outputs)}><small>{info.board}</small></Setting>}
+          {adv && <Setting k={t('Firmware')} d={`${info.fw}${t(' · up {0}', dur(info.uptime))}${info.ota ? t(' · {0} KB free for updates', Math.floor(info.ota.free / 1024)) : ''}`}>
             <label class="btn sm">{t('Upload .bin')}<input type="file" accept=".bin,.gz" hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) ota(f); }} /></label>
-          </Setting>
+          </Setting>}
         </div>
 
         {!ext && <>
@@ -183,7 +192,7 @@ export function SettingsPage() {
           )}
         </div>
 
-        {!!info.temp_pins?.length && (
+        {adv && !!info.temp_pins?.length && (
           <div class="card">
             <h3>{t('Garden temperature')}</h3>
             <Setting k={t('DS18B20 sensor')} d={t('Data pin, 4.7 kΩ pull-up to 3.3 V')}>
@@ -244,6 +253,7 @@ export function SettingsPage() {
 
         <div class="card">
           <h3>{t('Valves')}</h3>
+          {adv && <>
           <Setting k={t('Master valve / pump')} d={irr.master.output >= 255 ? t('No output assigned') : t('Output {0}', irr.master.output + 1)}><Toggle checked={irr.master.enabled} onChange={(v) => setIrr({ master: { ...irr.master, enabled: v } })} /></Setting>
           <Setting k={t('Master lead / lag')} d={t('Opens before and closes after each zone')}>
             <span class="row" style="flex-wrap:nowrap">
@@ -252,10 +262,11 @@ export function SettingsPage() {
             </span>
           </Setting>
           <Setting k={t('Max run per zone')} d={t('Hard safety limit')}><Num value={irr.max_zone_runtime / 60} min={1} max={480} width={70} unit={t('min')} onChange={(v) => setIrr({ max_zone_runtime: v * 60 })} /></Setting>
+          </>}
           <Setting k={t('Manual run default')}><Num value={s.manual_default_min} min={1} max={240} width={70} unit={t('min')} onChange={(v) => set({ manual_default_min: v })} /></Setting>
         </div>
 
-        <div class="card">
+        {adv && <div class="card">
           <h3>MQTT</h3>
           <Setting k={t('Enabled')} d="Home Assistant, Node-RED, Control4 …"><Toggle checked={s.mqtt_enabled} onChange={(v) => set({ mqtt_enabled: v })} /></Setting>
           <div class="fields" style="margin:8px 0">
@@ -265,19 +276,19 @@ export function SettingsPage() {
             <label class="field">{t('Password')}<input type="password" value={mqttPass} placeholder={s.mqtt_pass_set ? t('••••••• (unchanged)') : ''} onInput={(e) => setMqttPass((e.target as HTMLInputElement).value)} /></label>
           </div>
           <Setting k={t('Home Assistant discovery')}><Toggle checked={s.mqtt_ha_discovery} onChange={(v) => set({ mqtt_ha_discovery: v })} /></Setting>
-        </div>
+        </div>}
         </>}
 
-        <LinkSettings s={s} set={set} />
+        {adv && <LinkSettings s={s} set={set} />}
 
         <div class="card">
           <h3>{t('Access')}</h3>
-          {info.caps?.tokens !== false && s.tokens.map((tk) => (
+          {adv && info.caps?.tokens !== false && s.tokens.map((tk) => (
             <Setting k={tk.name} d={t('{0} token', [t('Read only'), t('Control'), t('Admin')][tk.scope])}>
               <button class="btn sm danger" onClick={() => delToken(tk.id)}>{t('Revoke')}</button>
             </Setting>
           ))}
-          {info.caps?.tokens !== false && <div style="margin:8px 0"><button class="btn sm" onClick={addToken}>{t('+ Integration token')}</button></div>}
+          {adv && info.caps?.tokens !== false && <div style="margin:8px 0"><button class="btn sm" onClick={addToken}>{t('+ Integration token')}</button></div>}
           <Setting k={t('Admin password')}>
             <span class="row" style="flex-wrap:nowrap">
               <input type="password" style="width:150px" placeholder={t('New password')} value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} />
@@ -291,6 +302,18 @@ export function SettingsPage() {
             </span>
           </Setting>
         </div>
+
+        {info.caps?.installer && !ext && (
+          <div class="card">
+            <h3>{t('Installer')}</h3>
+            <Setting
+              k={t('Wiring test and advanced setup')}
+              d={!inst?.pin_set ? t('No installer PIN: everything is shown') : inst.unlocked ? t('Unlocked') : t('Locked with a PIN')}
+            >
+              <a class="btn sm" href="#/installer">{inst?.pin_set && !inst.unlocked ? t('Unlock') : t('Open')}</a>
+            </Setting>
+          </div>
+        )}
       </div>
 
       {newToken && (

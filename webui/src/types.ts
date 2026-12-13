@@ -69,6 +69,8 @@ export interface State {
   /* temp: DS18B20 °C (absent = no sensor configured, null = no reading); temp_error: 'not_found' | 'crc' */
   sensors: { rain: boolean | null; temp?: number | null; temp_error?: string };
   last_skip: { reason: string; program: number } | null;
+  /* installer wiring test running */
+  test?: OutputTest;
   season?: { dormant: boolean; tmax7?: number; et07?: number };
   time_valid: boolean;
   local_time?: string;
@@ -94,6 +96,22 @@ export interface Usage {
   days: UsageRec[];
   months: UsageRec[];
   zones: { id: number; name: string; lpm: number }[];
+}
+
+export interface OutputTest {
+  output: number;
+  remaining: number;
+  master_output?: number;
+}
+
+/* GET /api/installer (ESP32) */
+export interface InstallerState {
+  pin_set: boolean;
+  unlocked: boolean;
+  expires_in: number;
+  outputs?: number;
+  master_output?: number;
+  test?: OutputTest | null;
 }
 
 export interface WeatherDay {
@@ -135,7 +153,9 @@ export interface Info {
   free_heap: number;
   network: { connected: boolean; ssid: string; ip: string; hostname?: string; rssi: number; ap: boolean; ap_ssid: string; repeater?: boolean; repeater_clients?: number };
   /* absent = ESP32 defaults (all true); link/repeater absent = not supported (Sonoff) */
-  caps?: { ws?: boolean; flow?: boolean; tokens?: boolean; history?: boolean; ota_two_step?: boolean; link?: boolean; repeater?: boolean };
+  caps?: { ws?: boolean; flow?: boolean; tokens?: boolean; history?: boolean; ota_two_step?: boolean; link?: boolean; repeater?: boolean; installer?: boolean; oled?: boolean };
+  /* installer PIN set: advanced setup hidden until unlocked (ESP32) */
+  installer_pin?: boolean;
   /* master / zone extender (docs/LINK.md); absent = controller */
   role?: 'controller' | 'extender';
   /* controller: outputs on paired zone extenders, usable by zones */
@@ -193,6 +213,8 @@ export interface Settings {
   mqtt_ha_discovery: boolean;
   mqtt_pass_set: boolean;
   manual_default_min: number;
+  /* OLED language (ESP32) */
+  lang?: 'en' | 'hu';
   temp_pin?: number;       /* -1 = none */
   temp_offset?: number;    /* °C */
   flow_pin?: number;       /* -1 = none */

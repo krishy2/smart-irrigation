@@ -13,6 +13,7 @@ import { SettingsPage } from './pages/Settings';
 import { Setup } from './pages/Setup';
 import { Zones } from './pages/Zones';
 import { ExtenderHome } from './pages/Link';
+import { Installer } from './pages/Installer';
 
 function useHash() {
   const [h, set] = useState(location.hash.slice(1) || '/');
@@ -53,9 +54,10 @@ function App() {
   else if (path === '/zones') page = <Zones />;
   else if (path === '/history') page = <History />;
   else if (path === '/settings') page = <SettingsPage />;
+  else if (path === '/installer' && s.info.caps?.installer) page = <Installer />;
   else page = <Dashboard />;
 
-  const active = (p: string) => (p === '/' ? path === '/' : path.startsWith(p)) ? 'active' : '';
+  const active = (p: string) => (p === '/' ? path === '/' : path.startsWith(p) || (p === '/settings' && path === '/installer')) ? 'active' : '';
   return (
     <div class={`app ${kiosk ? 'kiosk' : ''}`}>
       <nav class="nav">

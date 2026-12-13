@@ -566,7 +566,8 @@ static void h_restore()
     if (!auth(SCOPE_ADMIN)) return;
     cJSON *j = body_json();
     s_tmp = g_cfg;
-    const char *err = j ? irr_json_parse_config(j, &s_tmp) : "bad json";
+    /* backup envelope (docs/SHARED_BACKEND.md 5.6) or a bare config; location stays as set on this unit */
+    const char *err = j ? irr_backup_parse(j, "evapo", &s_tmp, NULL) : "bad json";
     cJSON_Delete(j);
     if (err) return send_err(400, "invalid", err);
     if (apply_config(&s_tmp, true)) send_ok();
@@ -707,7 +708,14 @@ static void dispatch()
     if (!strcmp(p, "backup") && m == HTTP_GET) {
         if (!auth(SCOPE_ADMIN)) return;
         s_srv.sendHeader("Content-Disposition", "attachment; filename=evapo-backup.json");
-        return send_json(200, irr_json_config(&g_cfg));
+        irr_backup_meta_t bm = {};
+        bm.product = "evapo";
+        bm.model = FW_MODEL;
+        bm.fw = FW_VERSION;
+        bm.name = g_set.device_name;
+        bm.reason = "file";
+        bm.created = (uint32_t)app_utc();
+        return send_json(200, irr_backup_build(&g_cfg, NULL, g_set.manual_default_min, &bm));
     }
     if (!strcmp(p, "restore") && m == HTTP_POST) return h_restore();
     if (!strcmp(p, "reboot") && m == HTTP_POST) {

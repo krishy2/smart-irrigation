@@ -93,6 +93,40 @@ typedef struct {
 /* Add "budget_pct", "flow" and "plan" to a state object (docs/HTTP_API.md). */
 void irr_json_state_extras(cJSON *st, const irr_engine_t *e, const irr_plan_src_t *plan, bool flow_input);
 
+/* ------------------------------------------------------------------ backups
+ * Config backup envelope shared by the device's local web page (file download/upload) and the cloud
+ * (docs/SHARED_BACKEND.md section 5.6, docs/MQTT.md "Cloud backup"). It never contains secrets: only the
+ * irrigation config, the location and the manual default run time.
+ */
+#define IRR_BACKUP_FORMAT "cp-backup"
+#define IRR_BACKUP_SCHEMA 1
+
+typedef struct {
+    const char *product;        /* "evapo" */
+    const char *model;          /* e.g. "IRR-8" */
+    const char *fw;             /* firmware version */
+    const char *device;         /* device id, may be NULL */
+    const char *name;           /* device name, may be NULL */
+    const char *reason;         /* "file", "auto", "manual", "pre_restore"; may be NULL */
+    const char *req;            /* request id echoed to the cloud, may be NULL */
+    uint32_t created;           /* unix time (UTC), 0 = unknown */
+} irr_backup_meta_t;
+
+cJSON *irr_backup_build(const irr_config_t *cfg, const irr_location_t *loc, uint16_t manual_default_min,
+                        const irr_backup_meta_t *meta);
+
+typedef struct {
+    bool has_location;          /* the backup carried a location (in `location`) */
+    irr_location_t location;    /* in: current location; out: location from the backup */
+    bool has_manual;
+    uint16_t manual_default_min;
+} irr_backup_extra_t;
+
+/* Parse an envelope (or a bare config object from older files) into `cfg` (updated in place, as
+ * irr_json_parse_config). `product` (may be NULL) must match the envelope's product. The caller validates
+ * the result against its outputs (irr_config_validate) before applying it. Returns NULL or an error. */
+const char *irr_backup_parse(const cJSON *j, const char *product, irr_config_t *cfg, irr_backup_extra_t *extra);
+
 /* Combined rain input: wired sensor OR unexpired MQTT value. */
 bool irr_ext_rain_active(const irr_ext_rain_t *r, uint32_t mono_s);
 

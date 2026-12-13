@@ -59,6 +59,17 @@ config IRR_BUTTON_GPIO
     default 39 if IRR_BOARD_ZONEFLOW_A
     default 0
 
+config IRR_BUTTON_NEXT_GPIO
+    int "NEXT button GPIO (3-button layout), -1 = none"
+    default -1
+    help
+        Optional. With NEXT (and PREV) buttons the setup button becomes OK; with the setup
+        button alone, a short press moves on and a 1 s hold selects. Active low, internal pull-up.
+
+config IRR_BUTTON_PREV_GPIO
+    int "PREV button GPIO (3-button layout), -1 = none"
+    default -1
+
 config IRR_TEMP_GPIOS
     string "GPIOs offered for a DS18B20 garden temperature sensor (comma separated)"
     default ""

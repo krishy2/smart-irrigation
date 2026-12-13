@@ -34,13 +34,18 @@ static const char WEB_MANIFEST[] =
 #define MAX_SESSIONS 6
 #define SESSION_S (7 * 24 * 3600)
 
+#define INSTALLER_S (30 * 60)
+
 typedef struct {
     char sid[33];
     int64_t expires;
+    int64_t inst_until;     /* installer mode unlocked until (mono s) */
 } session_t;
 static session_t s_sessions[MAX_SESSIONS];
 static int s_login_fail;
 static int64_t s_login_block_until;
+static int s_pin_fail;
+static int64_t s_pin_block_until;
 
 static int64_t mono(void) { return esp_timer_get_time() / 1000000; }
 
@@ -106,24 +111,27 @@ static const char *session_new(void)
     }
     random_hex(s_sessions[slot].sid, 32);
     s_sessions[slot].expires = mono() + SESSION_S;
+    s_sessions[slot].inst_until = 0;
     return s_sessions[slot].sid;
 }
 
-static bool cookie_session(httpd_req_t *r)
+static session_t *find_session(httpd_req_t *r)
 {
     char sid[40];
     size_t len = sizeof(sid);
     if (httpd_req_get_cookie_val(r, "sid", sid, &len) != ESP_OK) {
-        return false;
+        return NULL;
     }
     int64_t t = mono();
     for (int i = 0; i < MAX_SESSIONS; i++) {
         if (s_sessions[i].expires > t && strcmp(s_sessions[i].sid, sid) == 0) {
-            return true;
+            return &s_sessions[i];
         }
     }
-    return false;
+    return NULL;
 }
+
+static bool cookie_session(httpd_req_t *r) { return find_session(r) != NULL; }
 
 static int token_scope(const char *tok)
 {
@@ -154,6 +162,27 @@ static bool auth(httpd_req_t *r, scope_t need)
         if (sc >= 0) { send_err(r, "403 Forbidden", "forbidden", "token scope too low"); return false; }
     }
     send_err(r, "401 Unauthorized", "unauthorized", "login required");
+    return false;
+}
+
+/* Installer mode. Without an installer PIN everything is open to the admin, as before.
+ * With a PIN, the admin session must be unlocked (POST /api/installer/unlock) for the
+ * wiring test and advanced setup. Admin-scope tokens (integrations) count as installer. */
+static bool installer_ok(httpd_req_t *r)
+{
+    if (!g_set.provisioned || !g_set.inst_hash[0]) return true;
+    session_t *s = find_session(r);
+    if (s) return s->inst_until > mono();
+    char hdr[96];
+    return httpd_req_get_hdr_value_str(r, "Authorization", hdr, sizeof(hdr)) == ESP_OK &&
+           strncmp(hdr, "Bearer ", 7) == 0 && token_scope(hdr + 7) >= SCOPE_ADMIN;
+}
+
+static bool auth_installer(httpd_req_t *r)
+{
+    if (!auth(r, SCOPE_ADMIN)) return false;
+    if (installer_ok(r)) return true;
+    send_err(r, "403 Forbidden", "installer_required", "installer PIN required");
     return false;
 }
 
@@ -356,7 +385,7 @@ static esp_err_t apply_config(httpd_req_t *r, irr_config_t *tmp, bool zones_chan
 /* PUT /api/zones : whole list (count, names, outputs ...) */
 static esp_err_t h_zones_put(httpd_req_t *r)
 {
-    if (!auth(r, SCOPE_ADMIN)) return ESP_OK;
+    if (!auth_installer(r)) return ESP_OK;
     cJSON *j = read_json(r);
     if (!cJSON_IsArray(j)) { cJSON_Delete(j); return send_err(r, "400 Bad Request", "bad_request", "array expected"); }
     static irr_config_t tmp;
@@ -412,6 +441,9 @@ static esp_err_t h_zone_item(httpd_req_t *r)
         cJSON_Delete(j);
         z->id = (uint8_t)id;
         if (err) return send_err(r, "400 Bad Request", "invalid", err);
+        if (z->output != old_out && !installer_ok(r)) {
+            return send_err(r, "403 Forbidden", "installer_required", "installer PIN required");
+        }
         if (apply_config(r, &tmp, z->output != old_out) != ESP_OK) return ESP_OK;
         app_lock();
         cJSON *out = irr_json_zone(irr_find_zone(&g_cfg, (uint8_t)id));
@@ -613,6 +645,20 @@ static esp_err_t h_settings_put(httpd_req_t *r)
     cJSON_DeleteItemFromObject(j, "admin_hash");
     cJSON_DeleteItemFromObject(j, "tokens");
     cJSON_DeleteItemFromObject(j, "link_peers");    /* changed only via /api/link */
+    cJSON_DeleteItemFromObject(j, "inst_salt");     /* changed only via /api/installer/pin */
+    cJSON_DeleteItemFromObject(j, "inst_hash");
+    if (!installer_ok(r)) {
+        /* client (installer mode locked): advanced settings are ignored */
+        static const char *const adv[] = { "mqtt_enabled", "mqtt_uri", "mqtt_user", "mqtt_pass", "mqtt_base",
+            "mqtt_ha_discovery", "temp_pin", "temp_offset", "role", "link_enabled", "link_host", "link_code",
+            "rep_enabled", "rep_ssid", "rep_pass" };
+        for (size_t i = 0; i < sizeof(adv) / sizeof(adv[0]); i++) cJSON_DeleteItemFromObject(j, adv[i]);
+        cJSON *ir = cJSON_GetObjectItem(j, "irrigation");
+        if (ir) {
+            cJSON_DeleteItemFromObject(ir, "master");
+            cJSON_DeleteItemFromObject(ir, "max_zone_runtime");
+        }
+    }
     const cJSON *rp = cJSON_GetObjectItem(j, "rep_pass");
     if (cJSON_IsString(rp) && !rp->valuestring[0]) cJSON_DeleteItemFromObject(j, "rep_pass");
     const cJSON *lc = cJSON_GetObjectItem(j, "link_code");
@@ -738,7 +784,7 @@ static esp_err_t h_password(httpd_req_t *r)
 
 static esp_err_t h_tokens(httpd_req_t *r)
 {
-    if (!auth(r, SCOPE_ADMIN)) return ESP_OK;
+    if (r->method == HTTP_GET ? !auth(r, SCOPE_ADMIN) : !auth_installer(r)) return ESP_OK;
     if (r->method == HTTP_GET) {
         app_lock();
         cJSON *s = settings_to_json(&g_set, false);
@@ -786,7 +832,7 @@ static esp_err_t h_backup(httpd_req_t *r)
 {
     if (!auth(r, SCOPE_ADMIN)) return ESP_OK;
     app_lock();
-    cJSON *j = irr_json_config(&g_cfg);
+    cJSON *j = app_backup_json("file", NULL);
     app_unlock();
     httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=evapo-backup.json");
     return send_json(r, "200 OK", j);
@@ -795,15 +841,15 @@ static esp_err_t h_backup(httpd_req_t *r)
 static esp_err_t h_restore(httpd_req_t *r)
 {
     if (!auth(r, SCOPE_ADMIN)) return ESP_OK;
+    /* POST /api/restore[?location=1]: backup envelope or bare config. The location in the file is used
+     * when ?location=1 or this unit has none yet. */
+    char q[32], v[4];
+    bool use_loc = httpd_req_get_url_query_str(r, q, sizeof(q)) == ESP_OK &&
+                   httpd_query_key_value(q, "location", v, sizeof(v)) == ESP_OK && v[0] == '1';
     cJSON *j = read_json(r);
-    static irr_config_t tmp;
-    app_lock();
-    tmp = g_cfg;
-    app_unlock();
-    const char *err = j ? irr_json_parse_config(j, &tmp) : "bad json";
+    const char *err = j ? app_backup_apply(j, use_loc) : "bad json";
     cJSON_Delete(j);
     if (err) return send_err(r, "400 Bad Request", "invalid", err);
-    if (apply_config(r, &tmp, true) != ESP_OK) return ESP_OK;
     return send_ok(r);
 }
 
@@ -819,7 +865,7 @@ static esp_err_t h_reboot(httpd_req_t *r)
 /* POST /api/ota : raw .bin body. Image must be signed when secure boot is on. */
 static esp_err_t h_ota(httpd_req_t *r)
 {
-    if (!auth(r, SCOPE_ADMIN)) return ESP_OK;
+    if (!auth_installer(r)) return ESP_OK;
     if (g_engine.phase != IRR_PHASE_IDLE) {
         return send_err(r, "409 Conflict", "busy", "irrigation running; stop it first");
     }
@@ -959,7 +1005,7 @@ typedef struct {
  * PUT /api/link/{slot} {"name"}: rename. DELETE /api/link/{slot}: remove extender and its zones. */
 static esp_err_t h_link(httpd_req_t *r)
 {
-    if (!auth(r, SCOPE_ADMIN)) return ESP_OK;
+    if (r->method == HTTP_GET ? !auth(r, SCOPE_ADMIN) : !auth_installer(r)) return ESP_OK;
     const char *err = NULL;
     if (r->method == HTTP_POST && strcmp(r->uri, "/api/link/code") == 0) {
         if (g_set.role != ROLE_CONTROLLER) return send_err(r, "409 Conflict", "role", "only on the controller");
@@ -980,6 +1026,140 @@ static esp_err_t h_link(httpd_req_t *r)
     cJSON *j = link_status_json();
     app_unlock();
     return send_json(r, "200 OK", j);
+}
+
+/* ------------------------------------------------------------ installer */
+
+static cJSON *installer_view(httpd_req_t *r)
+{
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddBoolToObject(j, "pin_set", g_set.inst_hash[0] != 0);
+    bool ok = installer_ok(r);
+    cJSON_AddBoolToObject(j, "unlocked", ok);
+    session_t *s = find_session(r);
+    int64_t left = s && g_set.inst_hash[0] ? s->inst_until - mono() : 0;
+    cJSON_AddNumberToObject(j, "expires_in", left > 0 ? (double)left : 0);
+    if (ok) {
+        const board_info_t *bi = board_info();
+        cJSON_AddNumberToObject(j, "outputs", bi->n_outputs);
+        if (bi->master_output != BOARD_NO_MASTER) cJSON_AddNumberToObject(j, "master_output", bi->master_output);
+        cJSON *t = app_test_json();
+        if (t) cJSON_AddItemToObject(j, "test", t);
+        else cJSON_AddNullToObject(j, "test");
+    }
+    return j;
+}
+
+static bool pin_valid(const char *p)
+{
+    size_t n = strlen(p);
+    if (n < 4 || n > 8) return false;
+    for (; *p; p++) if (*p < '0' || *p > '9') return false;
+    return true;
+}
+
+/* GET /api/installer, POST /api/installer/unlock|lock|test, PUT /api/installer/pin */
+static esp_err_t h_installer(httpd_req_t *r)
+{
+    if (!auth(r, SCOPE_ADMIN)) return ESP_OK;
+    const char *sub = r->uri + strlen("/api/installer");
+    if (*sub == '/') sub++;
+    char what[16];
+    snprintf(what, sizeof(what), "%s", sub);
+    char *q = strchr(what, '?');
+    if (q) *q = 0;
+
+    if (r->method == HTTP_GET && !what[0]) {
+        app_lock();
+        cJSON *j = installer_view(r);
+        app_unlock();
+        return send_json(r, "200 OK", j);
+    }
+    if (r->method == HTTP_POST && !strcmp(what, "unlock")) {
+        if (mono() < s_pin_block_until) {
+            return send_err(r, "429 Too Many Requests", "rate_limited", "too many attempts, wait a minute");
+        }
+        session_t *s = find_session(r);
+        if (!s) return send_err(r, "403 Forbidden", "forbidden", "log in with the password first");
+        cJSON *j = read_json(r);
+        const cJSON *pin = cJSON_GetObjectItem(j, "pin");
+        bool ok = false;
+        if (cJSON_IsString(pin) && g_set.inst_hash[0]) {
+            char h[65];
+            settings_hash_password(g_set.inst_salt, pin->valuestring, h);
+            uint8_t diff = 0;
+            for (int i = 0; i < 64; i++) diff |= (uint8_t)(h[i] ^ g_set.inst_hash[i]);
+            ok = diff == 0;
+        }
+        cJSON_Delete(j);
+        if (!ok) {
+            if (++s_pin_fail >= 5) { s_pin_block_until = mono() + 60; s_pin_fail = 0; }
+            return send_err(r, "401 Unauthorized", "bad_pin", "wrong PIN");
+        }
+        s_pin_fail = 0;
+        s->inst_until = mono() + INSTALLER_S;
+        app_lock();
+        cJSON *v = installer_view(r);
+        app_unlock();
+        return send_json(r, "200 OK", v);
+    }
+    if (r->method == HTTP_POST && !strcmp(what, "lock")) {
+        session_t *s = find_session(r);
+        if (s) s->inst_until = 0;
+        app_lock();
+        app_test_output(0, 0);
+        cJSON *v = installer_view(r);
+        app_unlock();
+        return send_json(r, "200 OK", v);
+    }
+    if (!installer_ok(r)) return send_err(r, "403 Forbidden", "installer_required", "installer PIN required");
+
+    if (r->method == HTTP_PUT && !strcmp(what, "pin")) {
+        cJSON *j = read_json(r);
+        const cJSON *pin = cJSON_GetObjectItem(j, "pin");
+        if (!cJSON_IsString(pin) || (pin->valuestring[0] && !pin_valid(pin->valuestring))) {
+            cJSON_Delete(j);
+            return send_err(r, "400 Bad Request", "invalid", "PIN must be 4 to 8 digits");
+        }
+        app_lock();
+        if (pin->valuestring[0]) {
+            random_hex(g_set.inst_salt, 16);
+            settings_hash_password(g_set.inst_salt, pin->valuestring, g_set.inst_hash);
+        } else {
+            g_set.inst_salt[0] = g_set.inst_hash[0] = 0;
+        }
+        app_save_settings();
+        app_unlock();
+        cJSON_Delete(j);
+        session_t *s = find_session(r);
+        if (s && g_set.inst_hash[0]) s->inst_until = mono() + INSTALLER_S;   /* stay unlocked */
+        app_lock();
+        cJSON *v = installer_view(r);
+        app_unlock();
+        return send_json(r, "200 OK", v);
+    }
+    if (r->method == HTTP_POST && !strcmp(what, "test")) {
+        cJSON *j = read_json(r);
+        const cJSON *o = cJSON_GetObjectItem(j, "output");
+        const cJSON *d = cJSON_GetObjectItem(j, "seconds");
+        if (!cJSON_IsNumber(o) || o->valueint < 0 || o->valueint > 255) {
+            cJSON_Delete(j);
+            return send_err(r, "400 Bad Request", "invalid", "output required");
+        }
+        uint32_t secs = cJSON_IsNumber(d) ? (uint32_t)(d->valueint < 0 ? 0 : d->valueint) : 30;
+        if (secs > TEST_MAX_S) secs = TEST_MAX_S;
+        cJSON_Delete(j);
+        app_lock();
+        int rc = app_test_output((uint8_t)o->valueint, secs);
+        cJSON *v = rc == 0 ? installer_view(r) : NULL;
+        app_unlock();
+        app_notify();
+        if (rc == -1) return send_err(r, "400 Bad Request", "invalid", "no such output");
+        if (rc == -2) return send_err(r, "409 Conflict", "busy", "stop watering first");
+        if (rc == -3) return send_err(r, "409 Conflict", "extender", "outputs of a zone extender are switched by its master");
+        return send_json(r, "200 OK", v);
+    }
+    return send_err(r, "404 Not Found", "not_found", NULL);
 }
 
 static const route_t ROUTES[] = {
@@ -1022,6 +1202,9 @@ static const route_t ROUTES[] = {
     { "/api/link/*", HTTP_POST, h_link },
     { "/api/link/*", HTTP_PUT, h_link },
     { "/api/link/*", HTTP_DELETE, h_link },
+    { "/api/installer", HTTP_GET, h_installer },
+    { "/api/installer/*", HTTP_POST, h_installer },
+    { "/api/installer/*", HTTP_PUT, h_installer },
     { "/api/ws", HTTP_GET, h_ws, true },
     { "/*", HTTP_GET, h_static },
 };

@@ -161,7 +161,7 @@ export function seed(s: Scenario) {
       ? { connected: false, ssid: '', ip: '192.168.4.1', hostname: 'evapo-a13f2a', rssi: 0, ap: true, ap_ssid: 'Evapo-3F2A' }
       : { connected: true, ssid: 'HomeNet', ip: '192.168.1.48', hostname: 'evapo-a13f2a', rssi: -58, ap: false, ap_ssid: 'Evapo-3F2A', repeater: false, repeater_clients: 0 },
     flow_pins: [{ gpio: 5 }, { gpio: 6 }],
-    caps: { link: true, repeater: true, flow: true }, role: 'controller',
+    caps: { link: true, repeater: true, flow: true, installer: true, oled: true }, installer_pin: false, role: 'controller',
     ext_outputs: [1, 2, 3, 4].map((i) => ({ output: 15 + i, label: `Shed · ${i}`, online: true })),
   };
   if (sonoff) {
@@ -176,7 +176,7 @@ export function seed(s: Scenario) {
     provisioned: !s.setup, device_name: info.name, wifi_ssid: s.setup ? '' : 'HomeNet', lat: 41.3874, lon: 2.1686,
     location_name: 'Demo garden', utc_offset: 3600, tz_auto: true, tz_name: 'Europe/Madrid', weather_enabled: true,
     mqtt_enabled: true, mqtt_uri: 'mqtt://192.168.1.10:1883', mqtt_user: 'irrigation', mqtt_base: 'evapo/a13f2a',
-    mqtt_ha_discovery: true, mqtt_pass_set: true, manual_default_min: 10, temp_pin: sonoff ? 2 : 6, temp_offset: 0, flow_pin: sonoff ? 3 : 5,
+    mqtt_ha_discovery: true, mqtt_pass_set: true, manual_default_min: 10, lang: 'en', temp_pin: sonoff ? 2 : 6, temp_offset: 0, flow_pin: sonoff ? 3 : 5,
     tokens: [{ id: 0, name: 'Control4', scope: 1 }],
     role: 'controller', link_enabled: !sonoff, link_host: '', link_code_set: true, rep_enabled: false, rep_ssid: 'Evapo-3F2A-Repeater', rep_pass_set: false,
     irrigation: {
@@ -424,6 +424,7 @@ function sync() {
   const metered = settings.irrigation.flow.enabled && (settings.flow_pin ?? -1) >= 0;
   state.flow = metered ? { lpm: fz ? zoneLpm(fz) : 0, total_l: 18342, learned: zones.map(zoneLpm) } : null;
   state.budget_pct = settings.irrigation.budget_pct;
+  state.test = testState();
   const n = state.mode === 'off' || state.season?.dormant ? null : nextStart(clock);
   state.next_run = n ? { at: isoMin(n.at), program: n.program } : null;
   info.uptime += 0;
@@ -467,6 +468,56 @@ const merge = (a: any, b: any) => {
 };
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
+/* installer mode (ESP32) */
+let instPin = '';
+let instUnlocked = false;
+let testOut: { output: number; until: number; master_output?: number } | null = null;
+function instView() {
+  const open = !instPin || instUnlocked;
+  const v: any = { pin_set: !!instPin, unlocked: open, expires_in: instPin && instUnlocked ? 1800 : 0 };
+  if (open) {
+    v.outputs = info.outputs;
+    if (settings.irrigation.master.output < 255) v.master_output = settings.irrigation.master.output;
+    v.test = testState() ?? null;
+  }
+  return v;
+}
+function testState() {
+  if (!testOut) return undefined;
+  const remaining = Math.ceil((testOut.until - clock) / 1000);
+  if (remaining <= 0) { testOut = null; return undefined; }
+  return { output: testOut.output, remaining, ...(testOut.master_output != null ? { master_output: testOut.master_output } : {}) };
+}
+function mockInstaller(method: string, p: string, body: any): Response {
+  const open = !instPin || instUnlocked;
+  if (method === 'GET') return json(200, instView());
+  if (p.endsWith('/unlock')) {
+    if (body?.pin !== instPin) return json(401, { error: 'bad_pin', message: 'wrong PIN' });
+    instUnlocked = true;
+    return json(200, instView());
+  }
+  if (p.endsWith('/lock')) { instUnlocked = false; testOut = null; return json(200, instView()); }
+  if (!open) return json(403, { error: 'installer_required', message: 'installer PIN required' });
+  if (p.endsWith('/pin')) {
+    const pin = String(body?.pin ?? '');
+    if (pin && !/^\d{4,8}$/.test(pin)) return json(400, { error: 'invalid', message: 'PIN must be 4 to 8 digits' });
+    instPin = pin;
+    instUnlocked = !!pin;
+    info.installer_pin = !!pin;
+    return json(200, instView());
+  }
+  if (p.endsWith('/test')) {
+    if (state.running.phase !== 'idle') return json(409, { error: 'busy', message: 'stop watering first' });
+    const m = settings.irrigation.master;
+    sync();
+    testOut = body.seconds > 0 ? { output: body.output, until: clock + body.seconds * 1000, master_output: m.enabled && m.output !== body.output && m.output < 255 ? m.output : undefined } : null;
+    sync();
+    subs.forEach((cb) => cb({ topic: 'state', data: state }));
+    return json(200, instView());
+  }
+  return json(404, { error: 'not_found' });
+}
+
 export async function mockFetch(method: string, path: string, body?: any): Promise<Response> {
   await new Promise((r) => setTimeout(r, 40));
   const [p, qs] = path.split('?');
@@ -480,6 +531,7 @@ export async function mockFetch(method: string, path: string, body?: any): Promi
   const ok = () => { sync(); return json(200, { ok: true }); };
 
   if (p === '/api/info') return json(200, info);
+  if (p.startsWith('/api/installer')) return mockInstaller(method, p, body);
   if (p === '/api/state') return json(200, state);
   if (p === '/api/weather') return json(200, weather);
   if (p === '/api/zones' && method === 'GET') return json(200, zones);
@@ -629,9 +681,10 @@ setInterval(() => {
   const n = Date.now();
   const dt = Math.min(5, (n - last) / 1000) * speed;
   last = n;
-  const before = JSON.stringify(state.running) + state.local_time + state.next_run?.at;
+  const before = JSON.stringify(state.running) + state.local_time + state.next_run?.at + JSON.stringify(state.test);
   step(dt);
-  if (JSON.stringify(state.running) + state.local_time + state.next_run?.at !== before) subs.forEach((cb) => cb({ topic: 'state', data: state }));
+  if (testOut) sync();
+  if (JSON.stringify(state.running) + state.local_time + state.next_run?.at + JSON.stringify(state.test) !== before) subs.forEach((cb) => cb({ topic: 'state', data: state }));
   hooks.onTick?.();
 }, 250);
 

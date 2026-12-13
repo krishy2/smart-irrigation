@@ -1,7 +1,7 @@
 // HTTP API client (docs/HTTP_API.md) and a tiny global store fed by the WebSocket.
 import { useEffect, useState } from 'preact/hooks';
 import { t } from './i18n';
-import type { Info, Program, State, Weather, Zone } from './types';
+import type { Info, InstallerState, Program, State, Weather, Zone } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -34,6 +34,7 @@ export async function api<T = any>(method: string, path: string, body?: unknown)
     unauthorized = true;
     emit();
   }
+  if (res.status === 403 && data.error === 'installer_required' && !path.startsWith('/api/installer')) loadInstaller();
   if (!res.ok) throw new ApiError(res.status, data.error ?? 'error', data.message ?? res.statusText);
   return data as T;
 }
@@ -46,6 +47,7 @@ interface Store {
   weather?: Weather;
   zones?: Zone[];
   programs?: Program[];
+  installer?: InstallerState;
   connected: boolean;
 }
 
@@ -76,7 +78,32 @@ export async function refresh(...what: ('info' | 'state' | 'weather' | 'zones' |
       }
     }),
   );
+  if (store.info?.caps?.installer && store.info.provisioned) await loadInstaller();
   emit();
+}
+
+/* Installer mode (ESP32): with a PIN set, advanced setup is hidden until unlocked. */
+export async function loadInstaller() {
+  try {
+    store.installer = await api<InstallerState>('GET', '/api/installer');
+  } catch {
+    /* not logged in */
+  }
+  emit();
+}
+
+export function setInstaller(i: InstallerState) {
+  store.installer = i;
+  if (store.info) store.info.installer_pin = i.pin_set;
+  emit();
+}
+
+/** Advanced setup visible: device without installer mode, no PIN set, or unlocked. */
+export function advanced(): boolean {
+  const i = store.info;
+  if (!i?.caps?.installer) return true;
+  if (store.installer) return !store.installer.pin_set || store.installer.unlocked;
+  return !i.installer_pin;
 }
 
 export function loggedIn() {
