@@ -606,6 +606,11 @@ static void h_ota_done()
 
 /* ---------------------------------------------------------------- routing */
 
+static const char WEB_MANIFEST[] PROGMEM =
+    "{\"name\":\"Evapo\",\"short_name\":\"Evapo\",\"start_url\":\"/\",\"display\":\"standalone\","
+    "\"background_color\":\"#f3f5f4\",\"theme_color\":\"#0f766e\","
+    "\"icons\":[{\"src\":\"/apple-touch-icon.png\",\"sizes\":\"180x180\",\"type\":\"image/png\"}]}";
+
 static void h_static()
 {
     String uri = s_srv.uri();
@@ -613,6 +618,16 @@ static void h_static()
                             uri.indexOf("connecttest") >= 0 || uri.indexOf("ncsi.txt") >= 0)) {
         s_srv.sendHeader("Location", "http://192.168.4.1/");
         s_srv.send(302, "text/plain", "");
+        return;
+    }
+    /* Home screen app: icon (iOS also probes the -precomposed name) and manifest. */
+    if (ICON_PNG_LEN > 1 && (uri == "/apple-touch-icon.png" || uri == "/apple-touch-icon-precomposed.png" || uri == "/favicon.ico")) {
+        s_srv.sendHeader("Cache-Control", "max-age=604800");
+        s_srv.send_P(200, "image/png", (PGM_P)ICON_PNG, ICON_PNG_LEN);
+        return;
+    }
+    if (uri == "/manifest.json") {
+        s_srv.send_P(200, "application/manifest+json", WEB_MANIFEST);
         return;
     }
     s_srv.sendHeader("Content-Encoding", "gzip");

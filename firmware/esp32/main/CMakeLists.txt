@@ -1,4 +1,5 @@
 set(WEBUI_GZ "${CMAKE_CURRENT_LIST_DIR}/../../../webui/dist/index.html.gz")
+set(WEBUI_ICON "${CMAKE_CURRENT_LIST_DIR}/../../../webui/assets/apple-touch-icon.png")
 
 if(EXISTS "${WEBUI_GZ}")
     set(WWW_FILE "${CMAKE_CURRENT_BINARY_DIR}/index.html.gz")
@@ -17,7 +18,7 @@ idf_component_register(
     REQUIRES core json nvs_flash esp_wifi esp_netif esp_event esp_http_server esp_http_client
              esp-tls mqtt app_update esp_timer esp_driver_gpio esp_driver_i2c esp_driver_gptimer
              esp_lcd mbedtls lwip pthread
-    EMBED_FILES "${WWW_FILE}")
+    EMBED_FILES "${WWW_FILE}" "${WEBUI_ICON}")
 
 target_compile_definitions(${COMPONENT_LIB} PRIVATE WWW_GZIP=${WWW_GZIP})
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Wno-format-truncation)

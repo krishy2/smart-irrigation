@@ -19,6 +19,14 @@ static httpd_handle_t s_srv;
 
 extern const uint8_t www_start[] asm("_binary_index_html_gz_start");
 extern const uint8_t www_end[] asm("_binary_index_html_gz_end");
+extern const uint8_t icon_start[] asm("_binary_apple_touch_icon_png_start");
+extern const uint8_t icon_end[] asm("_binary_apple_touch_icon_png_end");
+
+/* Home screen app (Add to Home Screen): web manifest. The icon is embedded from webui/assets. */
+static const char WEB_MANIFEST[] =
+    "{\"name\":\"Evapo\",\"short_name\":\"Evapo\",\"start_url\":\"/\",\"display\":\"standalone\","
+    "\"background_color\":\"#f3f5f4\",\"theme_color\":\"#0f766e\","
+    "\"icons\":[{\"src\":\"/apple-touch-icon.png\",\"sizes\":\"180x180\",\"type\":\"image/png\"}]}";
 
 /* ------------------------------------------------------------- helpers */
 
@@ -882,6 +890,16 @@ static esp_err_t h_static(httpd_req_t *r)
     }
     if (strncmp(r->uri, "/api/", 5) == 0) {
         return send_err(r, "404 Not Found", "not_found", r->uri);
+    }
+    if (!strcmp(r->uri, "/apple-touch-icon.png") || !strcmp(r->uri, "/apple-touch-icon-precomposed.png") ||
+        !strcmp(r->uri, "/favicon.ico")) {
+        httpd_resp_set_type(r, "image/png");
+        httpd_resp_set_hdr(r, "Cache-Control", "max-age=604800");
+        return httpd_resp_send(r, (const char *)icon_start, icon_end - icon_start);
+    }
+    if (!strcmp(r->uri, "/manifest.json")) {
+        httpd_resp_set_type(r, "application/manifest+json");
+        return httpd_resp_sendstr(r, WEB_MANIFEST);
     }
     httpd_resp_set_type(r, "text/html");
 #if WWW_GZIP
