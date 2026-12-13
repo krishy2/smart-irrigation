@@ -17,7 +17,7 @@ What it does not have, by design: TLS (anywhere), cloud/remote access, secure bo
 
 - Shared engine: programs/sequences, cycle and soak, ET₀ water balance or percent adjustment, skip rules (rain, freeze, wind), rain delay, winter shutdown.
 - Weather: Open-Meteo over plain HTTP (`http://api.open-meteo.com/v1/forecast`), every 3 h, 7 past days + 2 forecast days. Open-Meteo has no live/radar rain, so skip and scaling use the forecast.
-- Web UI (Preact, 23 KB gzipped, served from flash): setup wizard, dashboard, manual runs, zones, full sequence editor, history (RAM, last 48 runs), settings, backup/restore, firmware upload. No WebSocket on this board; the UI polls `/api/state` every 2 s.
+- Web UI (Preact, 30 KB gzipped, English and Hungarian, served from flash): setup wizard, dashboard, manual runs, zones, full sequence editor, history (RAM, last 48 runs), settings, backup/restore, firmware upload. No WebSocket on this board; the UI polls `/api/state` every 2 s.
 - MQTT 3.1.1, plain TCP only (`mqtt://`). Same topics and config API as the ESP32 ([docs/MQTT.md](../../docs/MQTT.md)), so Control4 can fully parametrize it. Home Assistant discovery. QoS 0 publishes.
 - Access point `Evapo-xxxx` (open, 192.168.4.1, captive portal) when unprovisioned, without Wi-Fi for 5 min, or forced with the button.
 
@@ -48,14 +48,14 @@ Flash layout `1M64`: sketch area 0x0–0xEB000 (940 KB), LittleFS 64 KB (0xEB000
 
 | Image | .bin | .bin.gz |
 |---|---|---|
-| `evapo.bin` (full) | 420.1 KB | 312.0 KB |
+| `evapo.bin` (full) | 426.2 KB | 317.6 KB |
 | `evapo-minimal.bin` | 310.0 KB | 225.3 KB |
 
 | OTA path | Fits | Free after |
 |---|---|---|
-| full → full `.bin` (one step) | yes | 92 KB |
-| full → full `.bin.gz` (one step) | yes | 204 KB |
-| full → minimal → full (two step) | yes | 204 KB |
+| full → full `.bin` (one step) | yes | 84 KB |
+| full → full `.bin.gz` (one step) | yes | 192 KB |
+| full → minimal → full (two step) | yes | 200 KB |
 | Largest full image the two-step path allows | | 628 KB |
 
 RAM: static 45.1 KB of 80 KB (minimal 29.1 KB). IRAM 60.9 / 64 KB (92%, mostly the core and SDK). Free heap at runtime not measured yet.
@@ -72,7 +72,7 @@ OTA on the ESP8266 is copy-based: the new image is staged in the free space afte
 Tasmota accepts our images through **Firmware Upgrade → Upgrade by file upload**: same bootloader, it checks only the magic byte (0xE9, or 0x1F for gzip) and the flash size in the header (1 MB, DOUT). Checked against the Tasmota source; **not tried on a device**.
 
 1. In Tasmota, open **Information** and note **Free Program Space**.
-2. If it is **≥ 313 KB**, upload `evapo.bin.gz` directly. Tasmota 16.0.0 full (`tasmota.bin`, 651 KB) leaves about 348 KB on a 1 MB device, so this should work for a stock Tasmota.
+2. If it is **≥ 318 KB**, upload `evapo.bin.gz` directly. Tasmota 16.0.0 full (`tasmota.bin`, 651 KB) leaves about 348 KB on a 1 MB device, so this should work for a stock Tasmota.
 3. Otherwise upload `evapo-minimal.bin.gz` (225 KB) first, then `evapo.bin.gz` from the page it shows. No `tasmota-minimal` needed.
 4. On its first boot the firmware gets Wi-Fi in this order:
    1. `local_config.h`, if you built with one;

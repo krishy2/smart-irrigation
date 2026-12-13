@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { api, refresh, useStore } from '../api';
 import { Modal, Num, Toggle, toast } from '../components';
+import { t } from '../i18n';
 import type { Zone } from '../types';
 import { ZONE_TYPES, dur } from '../util';
 
@@ -22,7 +23,7 @@ function ZoneEditor({ zone, onClose }: { zone: Zone; onClose: () => void }) {
     try {
       await api('PUT', `/api/zones/${z.id}`, z);
       await refresh('zones');
-      toast('Zone saved');
+      toast(t('Zone saved'));
       onClose();
     } catch (e: any) {
       setErr(e.message);
@@ -30,23 +31,23 @@ function ZoneEditor({ zone, onClose }: { zone: Zone; onClose: () => void }) {
   };
   return (
     <Modal
-      title={`Zone ${z.id}`}
+      title={t('Zone {0}', z.id)}
       onClose={onClose}
       actions={
         <>
-          <button class="btn" onClick={onClose}>Cancel</button>
-          <button class="btn primary" onClick={save}>Save</button>
+          <button class="btn" onClick={onClose}>{t('Cancel')}</button>
+          <button class="btn primary" onClick={save}>{t('Save')}</button>
         </>
       }
     >
       <div class="stack">
         <div class="fields">
           <label class="field">
-            Name
+            {t('Name')}
             <input type="text" value={z.name} maxLength={31} onInput={(e) => set({ name: (e.target as HTMLInputElement).value })} />
           </label>
           <label class="field">
-            Plant / emitter type
+            {t('Plant / emitter type')}
             <select value={z.type} onChange={(e) => {
               const t = (e.target as HTMLSelectElement).value as Zone['type'];
               set({ type: t, ...TYPE_DEFAULTS[t] });
@@ -57,32 +58,32 @@ function ZoneEditor({ zone, onClose }: { zone: Zone; onClose: () => void }) {
         </div>
         <div>
           <div class="setting">
-            <div><div class="k">Enabled</div></div>
+            <div><div class="k">{t('Enabled')}</div></div>
             <Toggle checked={z.enabled} onChange={(v) => set({ enabled: v })} />
           </div>
           <div class="setting">
-            <div><div class="k">Use master valve / pump</div></div>
+            <div><div class="k">{t('Use master valve / pump')}</div></div>
             <Toggle checked={z.use_master} onChange={(v) => set({ use_master: v })} />
           </div>
           <div class="setting">
-            <div><div class="k">Output terminal</div><div class="d">Board has {info?.outputs} outputs</div></div>
+            <div><div class="k">{t('Output terminal')}</div><div class="d">{t('Board has {0} outputs', info?.outputs ?? 0)}</div></div>
             <select style="width:110px" value={z.output} onChange={(e) => set({ output: +(e.target as HTMLSelectElement).value })}>
-              {Array.from({ length: info?.outputs ?? 8 }, (_, i) => <option value={i}>{`Output ${i + 1}`}</option>)}
+              {Array.from({ length: info?.outputs ?? 8 }, (_, i) => <option value={i}>{t('Output {0}', i + 1)}</option>)}
             </select>
           </div>
         </div>
-        <h3 style="margin-top:6px">Watering</h3>
+        <h3 style="margin-top:6px">{t('Watering')}</h3>
         <div class="fields">
-          <label class="field">Precipitation rate<Num value={z.precip_rate} step={1} min={1} unit="mm/h" onChange={(v) => set({ precip_rate: v })} /></label>
-          <label class="field">Efficiency<Num value={z.efficiency} step={0.05} min={0.3} max={1} onChange={(v) => set({ efficiency: v })} /></label>
-          <label class="field">Crop coefficient (Kc)<Num value={z.kc} step={0.05} min={0.1} max={1.5} onChange={(v) => set({ kc: v })} /></label>
-          <label class="field">Root-zone water<Num value={z.taw} step={1} min={5} unit="mm" onChange={(v) => set({ taw: v })} /></label>
+          <label class="field">{t('Precipitation rate')}<Num value={z.precip_rate} step={1} min={1} unit="mm/h" onChange={(v) => set({ precip_rate: v })} /></label>
+          <label class="field">{t('Efficiency')}<Num value={z.efficiency} step={0.05} min={0.3} max={1} onChange={(v) => set({ efficiency: v })} /></label>
+          <label class="field">{t('Crop coefficient (Kc)')}<Num value={z.kc} step={0.05} min={0.1} max={1.5} onChange={(v) => set({ kc: v })} /></label>
+          <label class="field">{t('Root-zone water')}<Num value={z.taw} step={1} min={5} unit="mm" onChange={(v) => set({ taw: v })} /></label>
         </div>
-        <h3 style="margin-top:6px">Cycle and soak</h3>
-        <small>Splits long runs into shorter cycles so water soaks in instead of running off. 0 = off.</small>
+        <h3 style="margin-top:6px">{t('Cycle and soak')}</h3>
+        <small>{t('Splits long runs into shorter cycles so water soaks in instead of running off. 0 = off.')}</small>
         <div class="fields">
-          <label class="field">Max cycle<Num value={z.max_cycle / 60} min={0} unit="min" onChange={(v) => set({ max_cycle: Math.round(v * 60) })} /></label>
-          <label class="field">Min soak<Num value={z.min_soak / 60} min={0} unit="min" onChange={(v) => set({ min_soak: Math.round(v * 60) })} /></label>
+          <label class="field">{t('Max cycle')}<Num value={z.max_cycle / 60} min={0} unit={t('min')} onChange={(v) => set({ max_cycle: Math.round(v * 60) })} /></label>
+          <label class="field">{t('Min soak')}<Num value={z.min_soak / 60} min={0} unit={t('min')} onChange={(v) => set({ min_soak: Math.round(v * 60) })} /></label>
         </div>
         {err && <div class="err">{err}</div>}
       </div>
@@ -97,7 +98,7 @@ export function Zones() {
   return (
     <div class="stack">
       <div class="page-head">
-        <h1>Zones</h1>
+        <h1>{t('Zones')}</h1>
       </div>
       <div class="card flush list">
         {zones.map((z) => {
@@ -109,12 +110,12 @@ export function Zones() {
                 <div class="title">{ZONE_TYPES[z.type].icon} {z.name}</div>
                 <div class="sub">
                   {ZONE_TYPES[z.type].label} · {z.precip_rate} mm/h · Kc {z.kc}
-                  {z.max_cycle ? ` · cycle ${dur(z.max_cycle)} / soak ${dur(z.min_soak)}` : ''}
+                  {z.max_cycle ? t(' · cycle {0} / soak {1}', dur(z.max_cycle), dur(z.min_soak)) : ''}
                 </div>
               </div>
               {st?.on && <span class="pill green">💧 {dur(st.remaining)}</span>}
-              {!z.enabled && <span class="pill">Disabled</span>}
-              {z.use_master && <span class="pill blue">Master</span>}
+              {!z.enabled && <span class="pill">{t('Disabled')}</span>}
+              {z.use_master && <span class="pill blue">{t('Master')}</span>}
               <span class="muted">›</span>
             </div>
           );

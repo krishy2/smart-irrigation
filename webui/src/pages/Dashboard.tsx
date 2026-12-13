@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { api, refresh, useStore } from '../api';
 import { Modal, Num, Seg, toast } from '../components';
+import { t } from '../i18n';
 import type { Zone } from '../types';
 import { SKIP_TEXT, ZONE_TYPES, dur, relDay, timeOf } from '../util';
 
@@ -54,19 +55,19 @@ export function Dashboard() {
   return (
     <div class="stack">
       <div class="page-head">
-        <h1>Home</h1>
+        <h1>{t('Home')}</h1>
         <Seg
           value={state.mode === 'off' ? 'off' : 'auto'}
-          options={[['auto', 'Auto'], ['off', 'Off']]}
-          onChange={(m) => act('POST', '/api/mode', { mode: m }, m === 'off' ? 'Controller switched off' : 'Automatic watering on')}
+          options={[['auto', t('Auto')], ['off', t('Off')]]}
+          onChange={(m) => act('POST', '/api/mode', { mode: m }, m === 'off' ? t('Controller switched off') : t('Automatic watering on'))}
         />
       </div>
 
-      {state.mode === 'off' && <div class="banner warn">⏸ The controller is off. Scheduled programs will not run.</div>}
+      {state.mode === 'off' && <div class="banner warn">{t('⏸ The controller is off. Scheduled programs will not run.')}</div>}
       {state.season?.dormant && state.mode !== 'off' && (
-        <div class="banner info">❄ Winter shutdown: scheduled programs are paused{state.season.tmax7 !== undefined ? ` (7-day high ${state.season.tmax7} °C)` : ''}. Manual runs still work.</div>
+        <div class="banner info">{t('❄ Winter shutdown: scheduled programs are paused{0}. Manual runs still work.', state.season.tmax7 !== undefined ? t(' (7-day high {0} °C)', state.season.tmax7) : '')}</div>
       )}
-      {state.rain_delay_until && <div class="banner info">☔ Rain delay until {relDay(state.rain_delay_until)}.</div>}
+      {state.rain_delay_until && <div class="banner info">{t('☔ Rain delay until {0}.', relDay(state.rain_delay_until))}</div>}
 
       <div class="grid">
         <div class="card hero stack">
@@ -75,24 +76,24 @@ export function Dashboard() {
               <div class="row">
                 <div class="drop pulse">💧</div>
                 <div style="flex:1">
-                  <div class="label">{run.phase === 'soak' ? 'Soaking between cycles' : prog ? `Running · ${prog.name}` : 'Manual run'}</div>
-                  <div class="zone-name">{run.phase === 'soak' ? 'Waiting' : `Zone ${run.zone} · ${zone?.name}`}</div>
+                  <div class="label">{run.phase === 'soak' ? t('Soaking between cycles') : prog ? t('Running · {0}', prog.name) : t('Manual run')}</div>
+                  <div class="zone-name">{run.phase === 'soak' ? t('Waiting') : t('Zone {0} · {1}', run.zone, zone?.name ?? '')}</div>
                 </div>
               </div>
               <div class="spread" style="align-items:flex-end">
                 <div>
                   <div class="big mono">{dur(run.remaining)}</div>
-                  <div class="label">left in this zone · {dur(run.queue_remaining)} in total</div>
+                  <div class="label">{t('left in this zone · {0} in total', dur(run.queue_remaining))}</div>
                 </div>
               </div>
               <div class="progress">
                 <i style={`width:${pct}%`} />
               </div>
               <div class="row">
-                <button class="btn" onClick={() => act('POST', '/api/stop', undefined, 'Stopped')}>
-                  ■ Stop all
+                <button class="btn" onClick={() => act('POST', '/api/stop', undefined, t('Stopped'))}>
+                  {t('■ Stop all')}
                 </button>
-                {state.master_on && <span class="label">Master valve open</span>}
+                {state.master_on && <span class="label">{t('Master valve open')}</span>}
               </div>
             </>
           ) : (
@@ -100,32 +101,32 @@ export function Dashboard() {
               <div class="row">
                 <div class="drop">🌿</div>
                 <div>
-                  <div class="label">Idle</div>
-                  <div class="zone-name">Nothing is watering</div>
+                  <div class="label">{t('Idle')}</div>
+                  <div class="zone-name">{t('Nothing is watering')}</div>
                 </div>
               </div>
               {state.next_run ? (
                 <div>
-                  <div class="label">Next run</div>
+                  <div class="label">{t('Next run')}</div>
                   <div class="big">{timeOf(state.next_run.at)}</div>
                   <div class="label">
                     {relDay(state.next_run.at.slice(0, 10))} · {nextProg?.name}
                   </div>
                 </div>
               ) : (
-                <div class="label">No program scheduled in the next 14 days.</div>
+                <div class="label">{t('No program scheduled in the next 14 days.')}</div>
               )}
             </>
           )}
           {state.last_skip && !active && (
-            <div class="label">Last skipped: {SKIP_TEXT[state.last_skip.reason] ?? state.last_skip.reason}</div>
+            <div class="label">{t('Last skipped: {0}', SKIP_TEXT[state.last_skip.reason] ?? state.last_skip.reason)}</div>
           )}
         </div>
 
         <div class="card stack">
           <div class="spread">
-            <h3>Weather</h3>
-            {weather?.valid && <small>Open-Meteo · {Math.round((Date.now() / 1000 - weather.fetched) / 60)} min ago</small>}
+            <h3>{t('Weather')}</h3>
+            {weather?.valid && <small>{t('Open-Meteo · {0} min ago', Math.round((Date.now() / 1000 - weather.fetched) / 60))}</small>}
           </div>
           {weather?.valid && weather.days ? (
             <>
@@ -147,21 +148,21 @@ export function Dashboard() {
               <div class="factor">
                 <Gauge pct={weather.factor} />
                 <div>
-                  <div style="font-weight:600">{weather.skip ? `Skipping: ${SKIP_TEXT[weather.skip] ?? weather.skip}` : 'Watering adjusted to weather'}</div>
+                  <div style="font-weight:600">{weather.skip ? t('Skipping: {0}', SKIP_TEXT[weather.skip] ?? weather.skip) : t('Watering adjusted to weather')}</div>
                   <small>
-                    Run times today are {weather.factor}% of the programmed time (percent mode). Water-balance programs use each zone's soil-water deficit.
+                    {t("Run times today are {0}% of the programmed time (percent mode). Water-balance programs use each zone's soil-water deficit.", weather.factor)}
                   </small>
                 </div>
               </div>
             </>
           ) : (
-            <div class="muted">{weather?.error || 'No forecast yet. Set the location in Settings.'}</div>
+            <div class="muted">{weather?.error || t('No forecast yet. Set the location in Settings.')}</div>
           )}
           <div class="row">
-            <small>Rain delay:</small>
+            <small>{t('Rain delay:')}</small>
             {[0, 1, 2, 3, 7].map((d) => (
-              <button class="btn sm" onClick={() => act('POST', '/api/rain-delay', { days: d }, d ? `Rain delay ${d} day${d > 1 ? 's' : ''}` : 'Rain delay cleared')}>
-                {d ? `${d}d` : 'None'}
+              <button class="btn sm" onClick={() => act('POST', '/api/rain-delay', { days: d }, d ? t(d > 1 ? 'Rain delay {0} days' : 'Rain delay {0} day', d) : t('Rain delay cleared'))}>
+                {d ? t('{0}d', d) : t('None')}
               </button>
             ))}
           </div>
@@ -170,8 +171,8 @@ export function Dashboard() {
 
       <div class="card">
         <div class="spread" style="margin-bottom:12px">
-          <h3 style="margin:0">Zones</h3>
-          <small>Tap a zone to run it manually</small>
+          <h3 style="margin:0">{t('Zones')}</h3>
+          <small>{t('Tap a zone to run it manually')}</small>
         </div>
         <div class="tiles">
           {zones.map((z) => {
@@ -183,7 +184,7 @@ export function Dashboard() {
                   <span>{st?.on ? '💧' : ZONE_TYPES[z.type].icon}</span>
                 </div>
                 <div class="n" style="margin-top:8px">{z.name}</div>
-                <div class="s">{st?.on ? `${dur(st.remaining)} left` : z.enabled ? `Soil deficit ${st?.deficit.toFixed(1)} mm` : 'Disabled'}</div>
+                <div class="s">{st?.on ? t('{0} left', dur(st.remaining)) : z.enabled ? t('Soil deficit {0} mm', st?.deficit.toFixed(1) ?? '') : t('Disabled')}</div>
               </button>
             );
           })}
@@ -192,21 +193,21 @@ export function Dashboard() {
 
       {runZone && (
         <Modal
-          title={`Run ${runZone.name}`}
+          title={t('Run {0}', runZone.name)}
           onClose={() => setRunZone(null)}
           actions={
             <>
               <button class="btn" onClick={() => setRunZone(null)}>
-                Cancel
+                {t('Cancel')}
               </button>
               <button
                 class="btn primary"
                 onClick={() => {
-                  act('POST', `/api/zones/${runZone.id}/run`, { duration: mins * 60 }, `${runZone.name} running for ${mins} min`);
+                  act('POST', `/api/zones/${runZone.id}/run`, { duration: mins * 60 }, t('{0} running for {1} min', runZone.name, mins));
                   setRunZone(null);
                 }}
               >
-                ▶ Start
+                {t('▶ Start')}
               </button>
             </>
           }
@@ -215,15 +216,15 @@ export function Dashboard() {
             <div class="chips">
               {[2, 5, 10, 15, 20, 30].map((m) => (
                 <button class={`chip ${mins === m ? 'on' : ''}`} onClick={() => setMins(m)}>
-                  {m} min
+                  {t('{0} min', m)}
                 </button>
               ))}
             </div>
             <label class="field">
-              Duration
-              <Num value={mins} min={1} max={120} unit="minutes" onChange={setMins} width={100} />
+              {t('Duration')}
+              <Num value={mins} min={1} max={120} unit={t('minutes')} onChange={setMins} width={100} />
             </label>
-            <small>A manual run replaces whatever is running now. Weather rules do not apply.</small>
+            <small>{t('A manual run replaces whatever is running now. Weather rules do not apply.')}</small>
           </div>
         </Modal>
       )}

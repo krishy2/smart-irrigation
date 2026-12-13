@@ -1,11 +1,12 @@
 import { api, refresh, useStore } from '../api';
 import { Toggle, toast, zoneColor } from '../components';
+import { t } from '../i18n';
 import { daysText, dur, startText, totalDuration } from '../util';
 
 const ADJ: Record<string, [string, string]> = {
-  off: ['Fixed', ''],
-  percent: ['Weather %', 'green'],
-  water_balance: ['Water balance', 'blue'],
+  off: [t('Fixed'), ''],
+  percent: [t('Weather %'), 'green'],
+  water_balance: [t('Water balance'), 'blue'],
 };
 
 export function Programs() {
@@ -20,21 +21,21 @@ export function Programs() {
   const toggle = async (id: number, enabled: boolean) => {
     await api('PUT', `/api/programs/${id}`, { enabled });
     await refresh('programs', 'state');
-    toast(enabled ? 'Program enabled' : 'Program disabled');
+    toast(enabled ? t('Program enabled') : t('Program disabled'));
   };
   const runNow = async (id: number) => {
     await api('POST', `/api/programs/${id}/run`, { adjust: true });
     await refresh('state');
-    toast('Program started');
+    toast(t('Program started'));
   };
 
   return (
     <div class="stack">
       <div class="page-head">
-        <h1>Programs</h1>
-        <button class="btn primary" onClick={create}>+ New program</button>
+        <h1>{t('Programs')}</h1>
+        <button class="btn primary" onClick={create}>{t('+ New program')}</button>
       </div>
-      {programs.length === 0 && <div class="card muted">No programs yet. Create one to start watering on a schedule.</div>}
+      {programs.length === 0 && <div class="card muted">{t('No programs yet. Create one to start watering on a schedule.')}</div>}
       {programs.map((p) => (
         <div class="card stack">
           <div class="spread">
@@ -58,11 +59,11 @@ export function Programs() {
           </div>
           <div class="spread">
             <small>
-              {p.steps.length} zone{p.steps.length === 1 ? '' : 's'} · {dur(totalDuration(p))} base time
+              {t(p.steps.length === 1 ? '{0} zone' : '{0} zones', p.steps.length)} · {t('{0} base time', dur(totalDuration(p)))}
             </small>
             <div class="row">
-              <button class="btn sm" onClick={() => runNow(p.id)}>▶ Run now</button>
-              <a class="btn sm" href={`#/programs/${p.id}`}>Edit</a>
+              <button class="btn sm" onClick={() => runNow(p.id)}>{t('▶ Run now')}</button>
+              <a class="btn sm" href={`#/programs/${p.id}`}>{t('Edit')}</a>
             </div>
           </div>
         </div>

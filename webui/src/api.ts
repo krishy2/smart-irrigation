@@ -1,10 +1,11 @@
 // HTTP API client (docs/HTTP_API.md) and a tiny global store fed by the WebSocket.
 import { useEffect, useState } from 'preact/hooks';
+import { t } from './i18n';
 import type { Info, Program, State, Weather, Zone } from './types';
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
-    super(message);
+    super(t(message));
   }
 }
 

@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import { api, loggedIn, useStore } from '../api';
+import { t } from '../i18n';
 
 export function Login() {
   const { info } = useStore();
@@ -20,9 +21,9 @@ export function Login() {
         <div class="card stack">
           <div style="font-size:36px;text-align:center">💧</div>
           <h2 style="text-align:center">{info?.name}</h2>
-          <label class="field">Admin password<input type="password" autoFocus value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} /></label>
+          <label class="field">{t('Admin password')}<input type="password" autoFocus value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} /></label>
           {err && <div class="err">{err}</div>}
-          <button class="btn primary" type="submit">Sign in</button>
+          <button class="btn primary" type="submit">{t('Sign in')}</button>
         </div>
       </form>
     </div>

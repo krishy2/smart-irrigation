@@ -1,5 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
+import { t } from './i18n';
 
 export function Toggle(p: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
   return (
@@ -28,7 +29,7 @@ export function Modal(p: { title: string; children: ComponentChildren; onClose: 
       <div class="modal">
         <div class="spread" style="margin-bottom:14px">
           <h2>{p.title}</h2>
-          <button class="btn ghost icon" onClick={p.onClose} aria-label="Close">
+          <button class="btn ghost icon" onClick={p.onClose} aria-label={t('Close')}>
             ✕
           </button>
         </div>

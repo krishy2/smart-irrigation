@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import './style.css';
 import { connectSocket, kiosk, refresh, useStore } from './api';
 import { Toaster } from './components';
+import { t } from './i18n';
 import { Dashboard } from './pages/Dashboard';
 import { History } from './pages/History';
 import { Login } from './pages/Login';
@@ -23,11 +24,11 @@ function useHash() {
 }
 
 const NAV: [string, string, string][] = [
-  ['/', '◉', 'Home'],
-  ['/programs', '☰', 'Programs'],
-  ['/zones', '◫', 'Zones'],
-  ['/history', '◷', 'History'],
-  ['/settings', '⚙', 'Settings'],
+  ['/', '◉', t('Home')],
+  ['/programs', '☰', t('Programs')],
+  ['/zones', '◫', t('Zones')],
+  ['/history', '◷', t('History')],
+  ['/settings', '⚙', t('Settings')],
 ];
 
 function App() {
@@ -37,7 +38,7 @@ function App() {
     refresh().then(connectSocket);
   }, []);
 
-  if (!s.info) return <div class="center muted">Connecting…</div>;
+  if (!s.info) return <div class="center muted">{t('Connecting…')}</div>;
   if (!s.info.provisioned) return <Setup />;
   if (s.unauthorized) return <Login />;
 
@@ -58,7 +59,7 @@ function App() {
           <div class="logo">💧</div>
           <div>
             <div>{s.info.name}</div>
-            <small style="font-weight:400">{s.info.model} · {s.connected ? 'online' : 'reconnecting'}</small>
+            <small style="font-weight:400">{s.info.model} · {s.connected ? t('online') : t('reconnecting')}</small>
           </div>
         </div>
         {NAV.map(([p, i, l]) => (
@@ -66,7 +67,7 @@ function App() {
             <span>{i}</span> {l}
           </a>
         ))}
-        <div class="foot">Firmware {s.info.fw}</div>
+        <div class="foot">{t('Firmware {0}', s.info.fw)}</div>
       </nav>
       <main class="main">{page}</main>
       <nav class="tabbar">

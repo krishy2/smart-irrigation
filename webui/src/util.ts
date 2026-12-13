@@ -1,29 +1,30 @@
+import { locale, t } from './i18n';
 import type { Program, Start, Zone } from './types';
 
-export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const WEEKDAYS = t('Sun Mon Tue Wed Thu Fri Sat').split(' ');
+export const MONTHS = t('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec').split(' ');
 
 export const ZONE_TYPES: Record<Zone['type'], { label: string; icon: string }> = {
-  lawn: { label: 'Lawn (spray)', icon: '🌱' },
-  shrubs: { label: 'Shrubs', icon: '🌿' },
-  trees: { label: 'Trees', icon: '🌳' },
-  drip: { label: 'Drip', icon: '💧' },
-  vegetables: { label: 'Vegetables', icon: '🥬' },
-  custom: { label: 'Custom', icon: '⚙️' },
+  lawn: { label: t('Lawn (spray)'), icon: '🌱' },
+  shrubs: { label: t('Shrubs'), icon: '🌿' },
+  trees: { label: t('Trees'), icon: '🌳' },
+  drip: { label: t('Drip'), icon: '💧' },
+  vegetables: { label: t('Vegetables'), icon: '🥬' },
+  custom: { label: t('Custom'), icon: '⚙️' },
 };
 
 export const SKIP_TEXT: Record<string, string> = {
-  rain_sensor: 'Rain sensor is wet',
-  rain_forecast: 'Rain forecast',
-  rain_past: 'It rained yesterday',
-  freeze: 'Freezing temperature',
-  wind: 'Too windy',
-  rain_delay: 'Rain delay active',
-  mode_off: 'Controller is off',
-  season: 'Out of season',
-  no_water_needed: 'Soil still has enough water',
-  overlap: 'Another program was running',
-  season_off: 'Winter shutdown',
+  rain_sensor: t('Rain sensor is wet'),
+  rain_forecast: t('Rain forecast'),
+  rain_past: t('It rained yesterday'),
+  freeze: t('Freezing temperature'),
+  wind: t('Too windy'),
+  rain_delay: t('Rain delay active'),
+  mode_off: t('Controller is off'),
+  season: t('Out of season'),
+  no_water_needed: t('Soil still has enough water'),
+  overlap: t('Another program was running'),
+  season_off: t('Winter shutdown'),
 };
 
 export const pad = (n: number) => String(n).padStart(2, '0');
@@ -35,31 +36,31 @@ export function hhmm(minute: number) {
 
 export function dur(sec: number) {
   sec = Math.round(sec);
-  if (sec < 60) return `${sec}s`;
+  if (sec < 60) return t('{0}s', sec);
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
   const s = sec % 60;
-  if (h) return `${h}h ${pad(m)}m`;
-  return s ? `${m}:${pad(s)}` : `${m} min`;
+  if (h) return t('{0}h {1}m', h, pad(m));
+  return s ? `${m}:${pad(s)}` : t('{0} min', m);
 }
 
 export function startText(s: Start) {
   if (s.type === 'fixed') return hhmm(s.minute);
   const off = s.minute === 0 ? '' : s.minute > 0 ? ` +${s.minute}m` : ` −${-s.minute}m`;
-  return `${s.type === 'sunrise' ? 'Sunrise' : 'Sunset'}${off}`;
+  return `${s.type === 'sunrise' ? t('Sunrise') : t('Sunset')}${off}`;
 }
 
 export function daysText(p: Program) {
   switch (p.days.mode) {
     case 'weekdays':
-      if (p.days.weekdays.length === 7) return 'Every day';
-      return p.days.weekdays.map((d) => WEEKDAYS[d]).join(' ') || 'No days';
+      if (p.days.weekdays.length === 7) return t('Every day');
+      return p.days.weekdays.map((d) => WEEKDAYS[d]).join(' ') || t('No days');
     case 'interval':
-      return p.days.interval === 1 ? 'Every day' : `Every ${p.days.interval} days`;
+      return p.days.interval === 1 ? t('Every day') : t('Every {0} days', p.days.interval);
     case 'odd':
-      return 'Odd days';
+      return t('Odd days');
     case 'even':
-      return 'Even days';
+      return t('Even days');
   }
 }
 
@@ -70,10 +71,10 @@ export function relDay(iso: string) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - today.getTime()) / 86400000);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Tomorrow';
-  if (diff === -1) return 'Yesterday';
-  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+  if (diff === 0) return t('Today');
+  if (diff === 1) return t('Tomorrow');
+  if (diff === -1) return t('Yesterday');
+  return d.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' });
 }
 
 export function timeOf(iso: string) {
