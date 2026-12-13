@@ -56,6 +56,21 @@ const HU: Record<string, string> = {
   Close: 'Bezárás',
   Language: 'Nyelv',
 
+  // home screen app
+  'Add to Home Screen': 'Főképernyőhöz adás',
+  'Add Evapo to your Home Screen': 'Evapo hozzáadása a főképernyőhöz',
+  'Home screen app': 'Alkalmazás a főképernyőn',
+  'Open Evapo like an app from your Home Screen.': 'Nyissa meg az Evapót alkalmazásként a főképernyőről.',
+  'In Safari, tap the Share button': 'A Safariban koppintson a Megosztás gombra',
+  'Tap the Share button': 'Koppintson a Megosztás gombra',
+  'Scroll down and tap “Add to Home Screen”': 'Görgessen le, és koppintson a „Főképernyőhöz adás” elemre',
+  'Tap “Add”': 'Koppintson a „Hozzáadás” gombra',
+  'In Chrome, tap the ⋮ menu (top right)': 'A Chrome-ban koppintson a ⋮ menüre (jobb felül)',
+  'Tap “Add to Home screen”, then “Add”': 'Koppintson a „Hozzáadás a kezdőképernyőhöz”, majd a „Hozzáadás” elemre',
+  'Open this page on your phone or tablet and use “Add to Home Screen” from the browser menu.': 'Nyissa meg ezt az oldalt telefonon vagy táblagépen, és használja a böngésző menüjének „Főképernyőhöz adás” pontját.',
+  'The icon opens Evapo in Chrome, not full screen: the controller has no HTTPS.': 'Az ikon az Evapót a Chrome-ban nyitja meg, nem teljes képernyőn, mert a vezérlő nem használ HTTPS-t.',
+  'The icon works only on your home Wi-Fi. Reserve the controller’s IP address in your router so it keeps working.': 'Az ikon csak az otthoni Wi-Fi-n működik. Foglalja le a vezérlő IP-címét a routerben, hogy később is működjön.',
+
   // units / time
   '{0}s': '{0} mp',
   '{0}h {1}m': '{0} ó {1} p',

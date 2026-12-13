@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { api, refresh, useStore } from '../api';
 import { Modal, Num, Seg, toast } from '../components';
 import { t } from '../i18n';
+import { InstallBanner } from '../install';
 import type { Zone } from '../types';
 import { SKIP_TEXT, ZONE_TYPES, dur, relDay, timeOf } from '../util';
 
@@ -63,6 +64,7 @@ export function Dashboard() {
         />
       </div>
 
+      <InstallBanner />
       {state.mode === 'off' && <div class="banner warn">{t('⏸ The controller is off. Scheduled programs will not run.')}</div>}
       {state.season?.dormant && state.mode !== 'off' && (
         <div class="banner info">{t('❄ Winter shutdown: scheduled programs are paused{0}. Manual runs still work.', state.season.tmax7 !== undefined ? t(' (7-day high {0} °C)', state.season.tmax7) : '')}</div>

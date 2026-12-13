@@ -13,6 +13,7 @@ MKESP     := $(call rp,$(DEPS)/makeEspArduino)/makeEspArduino.mk
 CJSON     := $(call rp,$(DEPS)/cJSON)
 OUT       := $(CURDIR)/build
 WEBUI_GZ  := $(CURDIR)/../../webui/dist/index.html.gz
+WEBUI_ICON := $(CURDIR)/../../webui/assets/apple-touch-icon.png
 CORE_VER  := 3.1.2
 PORT      ?= /dev/ttyUSB0
 
@@ -35,8 +36,8 @@ tools:
 	@test -d $(DEPS)/makeEspArduino || git clone --depth 1 https://github.com/plerup/makeEspArduino $(DEPS)/makeEspArduino
 	@test -d $(CJSON) || git clone --depth 1 -b v1.7.18 https://github.com/DaveGamble/cJSON $(CJSON)
 
-irrigation/www.h: tools/embed.py $(wildcard $(WEBUI_GZ))
-	python3 tools/embed.py $(WEBUI_GZ) $@
+irrigation/www.h: tools/embed.py $(wildcard $(WEBUI_GZ)) $(WEBUI_ICON)
+	python3 tools/embed.py $(WEBUI_GZ) $@ $(WEBUI_ICON)
 
 full: irrigation/www.h
 	$(MAKE) -f $(MKESP) $(COMMON) SKETCH=$(CURDIR)/irrigation/irrigation.ino \

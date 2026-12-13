@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { api, refresh, useStore } from '../api';
 import { Modal, Num, Setting, SignalBars, Toggle, toast } from '../components';
 import { LANGS, lang, setLang, t, type Lang } from '../i18n';
+import { InstallButton, installed } from '../install';
 import type { Settings } from '../types';
 import { dur } from '../util';
 import { LinkSettings } from './Link';
@@ -99,6 +100,7 @@ export function SettingsPage() {
               {LANGS.map(([v, l]) => <option value={v}>{l}</option>)}
             </select>
           </Setting>
+          {!installed() && <Setting k={t('Home screen app')} d={t('Open Evapo like an app from your Home Screen.')}><InstallButton /></Setting>}
           <Setting k={t('Name')}><input type="text" style="width:200px" value={s.device_name} onInput={(e) => set({ device_name: (e.target as HTMLInputElement).value })} /></Setting>
           <Setting k={t('Wi-Fi')} d={info.network.ip}>
             <span class="row">{info.network.ssid} <SignalBars rssi={info.network.rssi} /></span>
