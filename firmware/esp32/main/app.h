@@ -127,6 +127,11 @@ cJSON *app_weather_json(void);
 cJSON *app_info_json(void);
 void app_location_get(irr_location_t *loc);
 void app_location_set(const irr_location_t *loc);
+const char *app_model(void);
+
+/* Config backup envelope (docs/SHARED_BACKEND.md 5.6), used by the local web page and the cloud client. */
+cJSON *app_backup_json(const char *reason, const char *req);           /* lock held; caller frees */
+const char *app_backup_apply(const cJSON *backup, bool use_location);  /* takes the lock */
 
 /* settings.c */
 void settings_defaults(app_settings_t *s);

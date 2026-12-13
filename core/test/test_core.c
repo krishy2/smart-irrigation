@@ -655,6 +655,59 @@ static void test_output_hook(void)
     irr_output_valid = NULL;
 }
 
+static void test_backup(void)
+{
+    irr_config_t c, d;
+    setup_cfg(&c);
+    snprintf(c.zones[1].name, sizeof(c.zones[1].name), "Roses");
+    irr_location_t loc = { .lat = 32.9, .lon = 13.2, .name = "Tripoli", .weather_enabled = true, .tz_auto = true };
+    irr_backup_meta_t m = { .product = "evapo", .model = "IRR-4", .fw = "0.1.0", .name = "Villa", .reason = "file" };
+    cJSON *b = irr_backup_build(&c, &loc, 15, &m);
+    CHECK(strcmp(cJSON_GetObjectItem(b, "format")->valuestring, IRR_BACKUP_FORMAT) == 0);
+    CHECK(cJSON_GetObjectItem(b, "req") == NULL);
+    char *txt = cJSON_PrintUnformatted(b);
+    CHECK(strstr(txt, "pass") == NULL);                 /* no secrets */
+    cJSON *p = cJSON_Parse(txt);
+    cJSON_free(txt);
+
+    /* round trip into a different config */
+    irr_config_defaults(&d, 4);
+    irr_backup_extra_t x = { 0 };
+    CHECK(irr_backup_parse(p, "evapo", &d, &x) == NULL);
+    CHECK(strcmp(d.zones[1].name, "Roses") == 0);
+    CHECK_EQ(d.n_programs, c.n_programs);
+    CHECK(x.has_location && x.location.lat > 32.8 && strcmp(x.location.name, "Tripoli") == 0);
+    CHECK(x.has_manual && x.manual_default_min == 15);
+    CHECK(irr_config_validate(&d, 4) == NULL);
+
+    /* wrong product, newer schema, missing data */
+    CHECK(irr_backup_parse(p, "lg-ac", &d, &x) != NULL);
+    cJSON_ReplaceItemInObject(p, "schema", cJSON_CreateNumber(IRR_BACKUP_SCHEMA + 1));
+    CHECK(irr_backup_parse(p, "evapo", &d, &x) != NULL);
+    cJSON_ReplaceItemInObject(p, "schema", cJSON_CreateNumber(IRR_BACKUP_SCHEMA));
+    cJSON_DeleteItemFromObject(p, "data");
+    CHECK(irr_backup_parse(p, "evapo", &d, &x) != NULL);
+    cJSON_ReplaceItemInObject(p, "format", cJSON_CreateString("other"));
+    CHECK(irr_backup_parse(p, "evapo", &d, &x) != NULL);
+    cJSON_Delete(p);
+
+    /* 8-zone backup onto a 4-output unit fails validation */
+    irr_config_defaults(&c, 8);
+    cJSON *b8 = irr_backup_build(&c, NULL, 10, &m);
+    irr_config_defaults(&d, 4);
+    CHECK(irr_backup_parse(b8, "evapo", &d, NULL) == NULL);
+    CHECK(irr_config_validate(&d, 4) != NULL);
+    cJSON_Delete(b8);
+
+    /* bare config from older firmware is still accepted */
+    cJSON *bare = cJSON_GetObjectItem(cJSON_GetObjectItem(b, "data"), "config");
+    irr_config_defaults(&d, 4);
+    CHECK(irr_backup_parse(bare, "evapo", &d, &x) == NULL);
+    CHECK(!x.has_location);
+    CHECK(strcmp(d.zones[1].name, "Roses") == 0);
+    cJSON_Delete(b);
+}
+
 int main(void)
 {
     test_calendar();
@@ -670,6 +723,7 @@ int main(void)
     test_dormancy();
     test_api();
     test_output_hook();
+    test_backup();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

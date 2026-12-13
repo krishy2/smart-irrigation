@@ -11,7 +11,8 @@ and **Evapo**; each has a native app and a web page. The same file lives in thre
 > - Hostname: **`mqtt.control-pro.co.uk`** for everything, with `lg-mqtt.control-pro.co.uk` kept as an alias
 >   (both names on the certificate), so shipped LG apps and boards keep working.
 
-Status: pilot stack in `controlpro-iot-cloud` (broker, database, product registry, device CA, admin CLI; API not built yet). Nothing is deployed yet. The live LG broker is still `LG-remote/server`
+Status: pilot stack in `controlpro-iot-cloud` (broker, database, product registry, device CA, admin CLI, schema for
+sites, installer access and config backups; API not built yet). Nothing is deployed yet. The live LG broker is still `LG-remote/server`
 (see [Migration](#8-migration)).
 
 ## 1. Rules
@@ -23,7 +24,11 @@ Status: pilot stack in `controlpro-iot-cloud` (broker, database, product registr
 - The cloud is optional. Every device works fully on its LAN without it.
 - **The platform core holds no product-specific code.** Topic roots, device auth mode, ACLs, claim method, OTA channels
   and branding come from the product registry (data). Product logic lives on the device and in the product's apps.
-- Every product follows the platform topic conventions in §3 (`status`, `sys/#`, `claim/offer`).
+- Every product follows the platform topic conventions in §3 (`status`, `sys/#`, `claim/offer`, and optionally
+  `summary`, `backup/…` and `notify`).
+- **Config backups never contain secrets** (Wi-Fi passwords, credentials, keys, pairing codes), so a backup can be
+  stored in the cloud, downloaded as a file and cloned to another unit safely.
+- **Push notifications are sent by the backend to the apps.** Devices only report what happened (`notify`, §5.7).
 - The Evapo Sonoff (ESP8285) is LAN-only, has no TLS and never connects to this backend.
 
 ## 2. Components
@@ -95,8 +100,15 @@ station: `<id_prefix>` + 8 random base32 characters (not MAC suffixes, which col
 |---|---|---|
 | `status` | device → | `online` / `offline` (last will), retained. Required. |
 | `claim/offer` | device → | Claim code hash, or `{"reset":true}` after a factory reset (§5.3) |
-| `sys/#` | backend → device | Claim result, OTA available, unclaim, future platform messages |
+| `sys/#` | backend → device | Claim result, OTA available, unclaim, `sys/backup`, `sys/restore`, future platform messages |
+| `summary` | device → | One-line health for the multi-site view, retained (§5.5). Optional. |
+| `backup/data` | device → | Config backup envelope (§5.6). Optional. |
+| `backup/result` | device → | Result of `sys/backup` / `sys/restore` (§5.6). Optional. |
+| `notify` | device → | Something the user may want a push notification for (§5.7). Optional. |
 | everything else | product-defined | Described in the product's own topic contract |
+
+Only the platform may publish `status`, `summary`, `notify`, `claim/…`, `backup/…` and `sys/…`: the database refuses
+product templates that write there.
 
 Topic contracts stay in each product repo: `LG-remote/docs/mqtt-topics.md` and `evapo/docs/MQTT.md`
 (`krishy2/evapo`, formerly `smart-irrigation`).
@@ -105,13 +117,16 @@ Topic contracts stay in each product repo: `LG-remote/docs/mqtt-topics.md` and `
 
 ACLs are data, not code. Each product has rows in `acl_template (product_id, subject, pattern, acc)`:
 
-- `subject`: `device`, `owner` or `guest`.
+- `subject`: `device`, `owner`, `installer` or `guest` (the user's effective role on the device, §5.5).
 - `pattern`: an MQTT topic filter with placeholders `{root}`, `{id}` (the device id) and `{user}` (the user id).
 - `acc`: bits 1 read, 2 write, 4 subscribe (as go-auth passes them).
 
-The `mqtt_acl` view expands the templates for every active device and every `user_device` row. The platform adds
-its own rows for all products: device writes `{root}/{id}/status` and `{root}/{id}/claim/offer`, device reads
-`{root}/{id}/sys/#`, and the API service account reads `+/+/claim/offer`, `+/+/status` and writes `+/+/sys/#`.
+The `mqtt_acl` view expands the templates for every active device and every row of the `device_access` view
+(owners, guests and live access grants, §5.5). The platform adds its own rows for all products: device writes
+`{root}/{id}/status`, `claim/offer`, `summary`, `notify`, `backup/data` and `backup/result`, device reads
+`{root}/{id}/sys/+`; every user with access reads `{root}/{id}/summary`; the API service account reads
+`+/+/claim/offer`, `+/+/status`, `+/+/summary`, `+/+/notify`, `+/+/backup/+` and writes `+/+/sys/+`.
+Users never touch `backup/…`: backups and restores go through the API.
 Products never get rights outside their own `{root}/{id}/`, which the admin API checks when a template is saved.
 
 Current templates (platform rows not repeated):
@@ -119,15 +134,16 @@ Current templates (platform rows not repeated):
 | Product, subject | Read / subscribe | Write |
 |---|---|---|
 | LG, device | `{root}/{id}/+/+/command`, `{root}/{id}/+/+/+/command` | `{root}/{id}/+/+/state`, `{root}/{id}/+/+/+/state` |
-| LG, owner + guest | `{root}/{id}/#` | `{root}/{id}/+/+/command`, `{root}/{id}/+/+/+/command` |
+| LG, owner + installer + guest | `{root}/{id}/#` | `{root}/{id}/+/+/command`, `{root}/{id}/+/+/+/command` |
 | Evapo, device | `{root}/{id}/cmd/#`, `{root}/{id}/rpc/req` | `{root}/{id}/info`, `state/#`, `config/#`, `event/#`, `{root}/{id}/rpc/res/+/#` |
-| Evapo, owner + guest | `{root}/{id}/status`, `info`, `state/#`, `config/#`, `event/#`, `{root}/{id}/rpc/res/{user}/#` | `{root}/{id}/cmd/#`, `{root}/{id}/rpc/req` |
+| Evapo, owner + installer + guest | `{root}/{id}/status`, `info`, `state/#`, `config/#`, `event/#`, `{root}/{id}/rpc/res/{user}/#` | `{root}/{id}/cmd/#`, `{root}/{id}/rpc/req` |
 
 - Evapo RPC responses go to `evapo/<id>/rpc/res/<user id>/<session>`, so users of the same device cannot read
   each other's replies. The request carries `"reply":"<user id>/<session>"`; the device publishes there.
   (This replaces `rpc/res/<client>` in `evapo/docs/MQTT.md` once implemented.) Other products can reuse this RPC pattern.
-- Guest rights are whatever the product's `guest` rows say (a product can make guests read-only). In the API, only owners
-  can share, unclaim or change cloud settings.
+- Guest and installer rights are whatever the product's `guest` and `installer` rows say (a product can make guests
+  read-only). In the API, only owners can share, grant installer access, unclaim, hand over or change cloud settings;
+  installers can also back up and restore (§5.5).
 - go-auth caches ACL results for 60 s, so a revoke takes effect within a minute; the API also kicks revoked sessions (see §7).
 
 ## 4. Data model (PostgreSQL)
@@ -144,19 +160,33 @@ product_model  (product_id, model text, display_name)                           
 app_user       (id uuid PK, email citext UNIQUE, password_hash text,    -- Argon2id
                 is_active bool, email_verified_at, created_at)
 refresh_token  (id uuid PK, user_id, token_hash, device_name, expires_at, revoked_at)
-device         (id text PK, product_id, model, password_hash NULL,      -- device_auth = password
+device         (id text PK, product_id, model, name, password_hash NULL, -- device_auth = password
                 cert_fingerprint NULL,                                  -- device_auth = mtls
                 label_claim_hash NULL,                                  -- claim_mode = label
-                firmware_version, is_active bool, created_at, last_seen_at)
+                firmware_version, is_active bool, created_at, last_seen_at,
+                site_id NULL, summary jsonb, summary_at)                -- last `summary` message
 user_device    (user_id, device_id, role text CHECK (role IN ('owner','guest')), created_at,
                 PRIMARY KEY (user_id, device_id))
+site           (id uuid PK, owner_id, name, address, lat, lon, timezone, notes, created_at)   -- a garden / house
+org            (id uuid PK, name, code text UNIQUE, is_active, created_at)   -- installer / gardener company
+org_member     (org_id, user_id, role text CHECK (role IN ('admin','tech')))
+access_grant   (id uuid PK, device_id | site_id, grantee_user | grantee_org,
+                role text CHECK (role IN ('installer','guest')), granted_by,
+                created_at, accepted_at, expires_at, revoked_at)         -- delegated access (§5.5)
+device_access  VIEW (user_id, device_id, role, via)                     -- effective role: owner > installer > guest
+config_backup  (id uuid PK, product_id, model, source_device NULL, owner_user | owner_org,
+                kind text CHECK (kind IN ('auto','manual','pre_restore','upload','template')),
+                name, fw_version, schema_v, size (≤ 64 KB), sha256, data jsonb, created_by, created_at)
+backup_job     (id uuid PK, device_id, kind ('backup'|'restore'), backup_id, requested_by,
+                status ('sent','done','failed','timeout'), error, created_at, finished_at)
 claim_offer    (device_id PK, code_hash text, expires_at)               -- claim_mode = display
 ota_release    (product_id, model, channel, version, url, sha256, min_version, rollout_pct, created_at)
 audit_log      (id bigserial, at, actor, action, target, detail jsonb)
 mqtt_acl       VIEW (username, topic, acc)                              -- acc bits: 1 read, 2 write, 4 subscribe
 ```
 
-The broker connects with a read-only role (`mqtt_auth`) that can only `SELECT` from `device`, `app_user` and `mqtt_acl`.
+The broker connects with a read-only role (`mqtt_auth`) that can only `SELECT` from the views `mqtt_password`,
+`mqtt_acl` and `mqtt_jwt_user`.
 No table has product-specific columns beyond the auth and claim modes above; a product that needs more per-device
 metadata stores it in its own topics or in a future `device.attrs jsonb`.
 
@@ -209,6 +239,112 @@ invited or the first must unclaim.
 3. The device downloads the image over HTTPS from `/ota/…`, checks SHA-256 and its signature (Evapo: secure boot),
    installs it in a quiet window and reports the new version in `info` / `status`.
 
+### 5.5 Sites, installers and the multi-site view
+
+**Roles on a device** (one effective role per user, highest wins):
+
+| | owner | installer | guest |
+|---|---|---|---|
+| See state, history, usage | yes | yes | yes |
+| Operate (run, stop, pause, rain delay) | yes | yes | product decides (`guest` ACL rows) |
+| Setup (zones, programs, settings, installer pages) | yes | yes | product decides |
+| Back up, restore, clone a backup onto the device | yes | yes | no |
+| Share with guests, grant or revoke installers, unclaim, hand over, delete backups | yes | no | no |
+| See the device's access and audit list | yes | own entries | no |
+
+**Sites.** A site is a place (a garden, a house) owned by one account. It groups devices of any product (an Evapo and
+two LG units at the same villa). Devices without a site appear under *No site*. Moving a device into a site needs
+the owner of both.
+
+**Installer companies (orgs).** An installer or gardener creates an org in the app and gets an 8-character org code
+(same alphabet as claim codes). Org admins add technicians by email (`admin` manages members, grants and templates;
+`tech` works on sites). One person can be in several orgs, and an installer can also work alone, without an org.
+
+**Granting access.** The owner opens a site or device, taps *Give installer access* and enters the installer's email
+or org code. That creates a pending `access_grant`; it gives no rights until the installer (or an org admin)
+accepts it. A grant has an optional end date (for example a one-season contract). The owner can revoke it at any
+time and sees every grant, its acceptance and the installer's backup and restore actions in the device's audit
+list. A site grant covers the site's current and future devices. Guests can also be added per site this way.
+
+**Handover (installer sets up a new client).** The installer claims the unit with their own account, creates the
+site, sets everything up and then taps *Hand over to client* (`POST /sites/{id}/handover {email}`):
+1. The client gets an email; when they accept (signing up first if needed), the site and its devices move to them
+   as owner, together with the device backups.
+2. An installer grant for the installer's org (or the installer) is created on that site, already accepted,
+   unless the installer unticks *Keep access*. The client sees it and can revoke it.
+3. Until the client accepts, nothing changes and the installer can cancel.
+
+**Multi-site view** (`GET /sites`): every site the user owns or has a live grant on, directly or through an org,
+with the role, the devices and, per device, online state, `last_seen_at` and the latest `summary`. Filters: org,
+role, *needs attention* (offline over 1 hour, or summary state `warn` / `fault`). Live updates come from MQTT: the app
+subscribes to `status` and `summary` of the listed devices.
+
+**`summary` topic** (device → backend, retained, at most once a minute, ≤ 1 KB):
+```json
+{"state":"ok","text":"Next run Tue 05:00","next":1765947600,"alerts":0,"ts":1765900000}
+```
+`state` is `ok`, `active` (something running), `info`, `warn` or `fault`; `text` is a short line in the device's
+UI language; the other fields are optional. The API service account stores it in `device.summary`, so the list
+loads from the database without waking devices. The product decides what goes in the text.
+
+### 5.6 Config backup, restore and clone
+
+Backups live in the backend (`config_backup`). The same envelope is used for cloud backups, files downloaded from
+the app and files saved from the device's local web page, so a file can move both ways.
+
+**Envelope** (JSON, ≤ 64 KB; the platform reads only the header, `data` belongs to the product):
+```json
+{"format":"cp-backup","v":1,"product":"evapo","model":"EVAPO-8","fw":"0.4.0","schema":1,
+ "created":1765900000,"device":"ev3mkgz0kz","name":"Villa garden","reason":"auto","req":null,
+ "data":{ ... product config, no secrets ... }}
+```
+
+**Device side (MQTT only).**
+- *Automatic*: after a config change the device waits 15 minutes without further changes, then publishes the
+  envelope on `<root>/<id>/backup/data` (QoS 1, not retained) with `"reason":"auto"`. At most one an hour, and one
+  after reconnecting if the config changed while offline (the device keeps the SHA-256 of the last upload).
+- *On request*: the backend publishes `<root>/<id>/sys/backup {"req":"<job id>"}`; the device answers on
+  `backup/data` with `"reason":"manual"` and the same `req`.
+- *Restore*: the backend publishes `<root>/<id>/sys/restore {"req":"<job id>","backup":<envelope>}` (QoS 1, not
+  retained). The device checks `product`, `schema` and whether the model fits (an 8-zone backup onto a 4-zone unit
+  is refused unless the extra zones are disabled), first uploads its current config with `"reason":"pre_restore"`,
+  then applies the backup and reports `backup/result {"req":"<job id>","ok":true}` or
+  `{"req":…,"ok":false,"error":"model_mismatch"}`. Device-specific settings (Wi-Fi, network, cloud identity,
+  pairing) are never in the envelope, so a restore never cuts the device off.
+
+**Backend side.** The API service account receives `backup/data`, checks that `product` matches the device and the
+size limit, drops an `auto` backup whose SHA-256 equals the latest one, and stores it owned by the device's
+current owner. Retention: the last 10 `auto` backups per device and the last 3 `pre_restore`; `manual`, `upload` and
+`template` backups stay until deleted; at most 100 backups per device and 64 KB each. Rate limit: 30 uploads per
+device per day. A `backup_job` row tracks each request; jobs with no answer after 60 s become `timeout`. Backup and
+restore are refused at once when the device is offline (restores are never queued).
+
+**Clone to a new unit.** Pick any backup you can see and restore it onto another device of the same product where you
+are owner or installer (`POST /devices/{id}/restore {backup_id}`). Typical uses: replacing a broken unit, and
+installers rolling out a standard setup.
+
+**Who sees which backups.** The owner sees all backups of their devices, including those of devices they have since
+unclaimed (so a replacement unit can be restored). Installers see the backups of devices they currently have access
+to. Org admins can save a backup as an org **template** (`kind = template`, owned by the org, no device), which every
+member can clone onto devices they install. On handover, the backups of the site's devices move to the new owner;
+on unclaim or factory reset they stay with the old owner and are not shown to a new owner.
+
+**Files.** `GET /backups/{id}/file` downloads the envelope as `<product>-<device name>-<date>.json`;
+`POST /devices/{id}/backups` with a file uploads it (`kind = upload`) after the same checks. The device's local web
+page offers the same download and upload without the cloud.
+
+### 5.7 Push notifications (hooks only, built with the apps)
+
+- The device publishes `<root>/<id>/notify` (QoS 1, not retained):
+  `{"id":"<unique>","kind":"run_done","severity":"info","params":{...},"ts":1765900000}`.
+  `kind` and `params` are product-defined; the app renders the text from its own strings, so the device sends no
+  language. `severity` is `info`, `warn` or `alert`.
+- The backend (API service account) will fan out to the push tokens (APNs, FCM, Web Push) of every user with access
+  to the device, filtered by each user's per-device and per-kind preferences; installers get `warn` and `alert` by
+  default, owners everything. Tables to add then: `push_token (user_id, platform, token, app_product, last_used)` and
+  `notify_pref (user_id, device_id NULL, kind, enabled)`.
+- Until that exists, `notify` messages are accepted and dropped.
+
 ## 6. API (v1)
 
 | Method | Path | What |
@@ -223,6 +359,22 @@ invited or the first must unclaim.
 | DELETE | `/devices/{id}` | Unclaim (owner) or leave (guest) |
 | POST / DELETE | `/devices/{id}/share` | Invite / remove a user |
 | GET | `/ota/{product}/{model}/{channel}` | Current release manifest |
+| GET / POST | `/sites` | Multi-site view (owned and granted sites, devices, summaries) / create a site |
+| PATCH / DELETE | `/sites/{id}` | Edit / delete a site (owner; devices drop to *No site*) |
+| PUT | `/devices/{id}/site` | Move a device into a site (owner of both) |
+| POST | `/sites/{id}/handover`, `/devices/{id}/handover` | Installer hands a site or device to a client `{email, keep_access}` |
+| POST | `/handovers/{id}/accept`, `/handovers/{id}/cancel` | Client accepts / installer cancels |
+| GET / POST | `/grants` | Grants given and received / grant access `{site_id or device_id, email or org_code, role, expires_at}` (owner) |
+| POST / DELETE | `/grants/{id}/accept`, `/grants/{id}` | Accept (grantee or org admin) / revoke (owner) or leave (grantee) |
+| POST / GET | `/orgs`, `/orgs/mine` | Create an installer company (creator is admin) / my orgs and roles |
+| POST / DELETE | `/orgs/{id}/members` | Add or remove a technician (org admin) |
+| GET | `/devices/{id}/backups` | Backups of a device (owner, installer) |
+| POST | `/devices/{id}/backups` | Back up now (sends `sys/backup`, returns a job) or upload a file |
+| POST | `/devices/{id}/restore` | Restore or clone `{backup_id}` (owner, installer; returns a job) |
+| GET | `/devices/{id}/jobs/{job}` | Backup / restore job status |
+| GET / PATCH / DELETE | `/backups/{id}`, `/backups/{id}/file` | Details, rename, download, delete (owner) |
+| POST | `/orgs/{id}/templates` | Save a backup as an org template `{backup_id, name}` (org admin) |
+| GET | `/devices/{id}/audit` | Access and backup history of a device (owner) |
 | * | `/admin/products`, `/admin/products/{id}/acl` | Create/edit products and ACL templates (platform admin) |
 | * | `/admin/…` | Users, devices, releases, audit log (admin role; can be limited to one product) |
 
@@ -238,7 +390,10 @@ All under `/api/v1`. JSON. Access token in `Authorization: Bearer`. Web pages ke
   The API also publishes nothing to revoked devices. A CRL for the device CA covers stolen certificates.
 - Users: Argon2id passwords, rate-limited login, short-lived MQTT tokens (no long-lived broker passwords in apps).
 - fail2ban on Mosquitto and API auth failures.
-- Every change by a user or admin goes to `audit_log`.
+- Every change by a user or admin goes to `audit_log`, including grants, handovers, backups and restores; owners see
+  the entries for their devices.
+- Installer access is always granted by the owner (or created by a handover the owner accepts), can expire, and is
+  revoked within the 60 s ACL cache. Org members lose access as soon as they are removed from the org.
 - Backups: nightly `pg_dump`, encrypted, stored off the server; Mosquitto retained state is rebuilt by devices on reconnect.
 - Host: SSH keys only, ufw (22, 80, 443, 8883, 8884), unattended security upgrades.
 
@@ -263,7 +418,9 @@ A new project joins without backend code changes:
 3. **Pick a claim mode**: `display` if the device has a screen or a local web UI, otherwise `label`.
 4. **Write the topic contract** in the product's own repo, using the platform conventions (§3.2): `status` with last
    will, `claim/offer`, subscribe to `sys/#`. Everything else under `<root>/<id>/` is yours.
-5. **Write the ACL templates** (`device`, `owner`, `guest` rows, §3.3): device publishes state, users publish commands,
+   Optional platform features: publish `summary` for the multi-site view, handle `sys/backup` / `sys/restore` and
+   publish `backup/…` for cloud backups (§5.6), publish `notify` for push notifications (§5.7).
+5. **Write the ACL templates** (`device`, `owner`, `installer`, `guest` rows, §3.3): device publishes state, users publish commands,
    never both on the same topic. The admin API rejects patterns outside `{root}/{id}/`.
 6. **Register it**: `POST /admin/products` and `/admin/products/{id}/acl` (or the admin CLI), plus `product_model` rows.
 7. **Provision units** with the shared flash-station tool: it reads the product row and generates the id, credentials
@@ -283,6 +440,11 @@ deployed per product from the same repo, because nothing in it is product-specif
 - Health: `/api/healthz`, Mosquitto `$SYS` stats, disk and certificate expiry alerts.
 
 ## 11. Risks and open points
+
+- Devices cannot tell an installer from an owner: commands arrive on the same topics. If a product needs that (for
+  example to unlock installer pages over the cloud), the planned answer is a retained `sys/access` message listing
+  user ids and roles, sent by the API when grants change; RPC replies already carry the user id.
+- The retention numbers in §5.6 are first guesses; revisit after the pilot.
 
 - **mosquitto-go-auth maintenance**: releases are old; active maintenance not confirmed. Fallbacks: a small custom
   Mosquitto plugin (C, PostgreSQL), or EMQX (now under a Business Source License, terms to check).

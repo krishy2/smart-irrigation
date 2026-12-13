@@ -207,3 +207,22 @@ The cloud web UI calls the HTTP handlers through request/response topics on the 
 - response: `evapo/<id>/rpc/res/<client>` `{ "id":"uuid", "status":200, "body":… }`
 
 Planned change for the shared backend: the request carries `"reply":"<user id>/<session>"` and the response goes to `evapo/<id>/rpc/res/<user id>/<session>`, so the broker ACL keeps users of one device from reading each other's replies. Cloud topics and ACLs: [SHARED_BACKEND.md](SHARED_BACKEND.md).
+
+## Cloud backup, summary and notifications (ESP32 cloud client, planned)
+
+Platform topics from [SHARED_BACKEND.md](SHARED_BACKEND.md) §5.5 to §5.7, implemented with the cloud client (M7).
+The backup envelope is the same JSON as the file from `GET /api/backup` (`app_backup_json()` / `app_backup_apply()`
+in `firmware/esp32/main/main.c`, envelope code in `core/src/api.c`): config, location and manual default run time,
+never Wi-Fi, passwords, tokens, MQTT credentials, link pairing or cloud identity.
+
+| Topic | Dir | Payload |
+|---|---|---|
+| `evapo/<id>/backup/data` | device → | Envelope, `"reason":"auto"` 15 min after the last config change (max 1/h), `"manual"` with `"req"` after `sys/backup`, `"pre_restore"` before applying a restore |
+| `evapo/<id>/backup/result` | device → | `{"req":"<job>","ok":true}` or `{"req":…,"ok":false,"error":"…"}` |
+| `evapo/<id>/sys/backup` | → device | `{"req":"<job>"}` |
+| `evapo/<id>/sys/restore` | → device | `{"req":"<job>","backup":<envelope>,"options":{"location":false}}`. The backup's location is applied when `location` is true or the unit has none yet. An 8-zone backup onto a 4-output unit fails validation (`error` from `irr_config_validate`). |
+| `evapo/<id>/summary` | device →, retained | `{"state":"active","text":"Zone 2 running, 6 min left","next":<unix>,"alerts":0,"ts":<unix>}`; `state` is `ok`, `active`, `info` (skipped for rain, winter shutdown), `warn` or `fault` |
+| `evapo/<id>/notify` | device → | `{"id":"…","kind":"run_done|skip|fault|leak|…","severity":"info|warn|alert","params":{…},"ts":<unix>}` |
+
+Restore payloads can exceed the MQTT client buffer, so the cloud client reassembles `MQTT_EVENT_DATA` chunks
+(up to 64 KB) before parsing.

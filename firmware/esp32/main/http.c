@@ -749,7 +749,7 @@ static esp_err_t h_backup(httpd_req_t *r)
 {
     if (!auth(r, SCOPE_ADMIN)) return ESP_OK;
     app_lock();
-    cJSON *j = irr_json_config(&g_cfg);
+    cJSON *j = app_backup_json("file", NULL);
     app_unlock();
     httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=evapo-backup.json");
     return send_json(r, "200 OK", j);
@@ -758,15 +758,15 @@ static esp_err_t h_backup(httpd_req_t *r)
 static esp_err_t h_restore(httpd_req_t *r)
 {
     if (!auth(r, SCOPE_ADMIN)) return ESP_OK;
+    /* POST /api/restore[?location=1]: backup envelope or bare config. The location in the file is used
+     * when ?location=1 or this unit has none yet. */
+    char q[32], v[4];
+    bool use_loc = httpd_req_get_url_query_str(r, q, sizeof(q)) == ESP_OK &&
+                   httpd_query_key_value(q, "location", v, sizeof(v)) == ESP_OK && v[0] == '1';
     cJSON *j = read_json(r);
-    static irr_config_t tmp;
-    app_lock();
-    tmp = g_cfg;
-    app_unlock();
-    const char *err = j ? irr_json_parse_config(j, &tmp) : "bad json";
+    const char *err = j ? app_backup_apply(j, use_loc) : "bad json";
     cJSON_Delete(j);
     if (err) return send_err(r, "400 Bad Request", "invalid", err);
-    if (apply_config(r, &tmp, true) != ESP_OK) return ESP_OK;
     return send_ok(r);
 }
 

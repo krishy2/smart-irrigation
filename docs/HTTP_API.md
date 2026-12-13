@@ -29,7 +29,7 @@ Base: `http://<device>/api`. JSON. Used by the device web UI (also when shown in
 | GET/PUT | `/api/settings/{section}` | `network`, `location`, `mqtt`, `cloud`, `sensors`, `skip_rules`, `time` |
 | GET/POST/DELETE | `/api/tokens` | Integration tokens |
 | POST | `/api/ota` | Firmware upload (admin) |
-| GET | `/api/backup`, POST `/api/restore` | Full config export/import |
+| GET | `/api/backup`, POST `/api/restore[?location=1]` | Config backup file (envelope `cp-backup`, same as cloud backups, no secrets) / restore it. Restore also accepts the bare config files of older firmware. The file's location is used with `?location=1` or when the unit has none yet. |
 | GET | `/api/link` | ESP32, admin: master/extender status, pairing code, paired extenders ([LINK.md](LINK.md)) |
 | POST | `/api/link/code` | Master: new pairing code |
 | PUT/DELETE | `/api/link/{slot}` | Master: rename (`{name}`) / remove an extender and its zones |

@@ -384,11 +384,62 @@ cJSON *app_weather_json(void)
     return j;
 }
 
+const char *app_model(void)
+{
+    return board_info()->n_outputs > 6 ? "IRR-8" : "IRR-4";
+}
+
+/* Backup envelope (docs/SHARED_BACKEND.md 5.6): config, location, manual default; never secrets. Lock held. */
+cJSON *app_backup_json(const char *reason, const char *req)
+{
+    irr_location_t loc;
+    app_location_get(&loc);
+    irr_backup_meta_t m = {
+        .product = "evapo", .model = app_model(), .fw = FW_VERSION, .name = g_set.device_name,
+        .reason = reason, .req = req, .created = (uint32_t)app_utc(),
+    };
+    return irr_backup_build(&g_cfg, &loc, g_set.manual_default_min, &m);
+}
+
+/* Apply a backup envelope (or a bare config file). The backup's location is used when `use_location` is set
+ * or this unit has no location yet. Takes the lock. Returns NULL or an error. */
+const char *app_backup_apply(const cJSON *j, bool use_location)
+{
+    static irr_config_t tmp;
+    irr_backup_extra_t x;
+    bool loc_applied = false;
+    app_lock();
+    tmp = g_cfg;
+    app_location_get(&x.location);
+    const char *err = irr_backup_parse(j, "evapo", &tmp, &x);
+    if (!err) err = irr_config_validate(&tmp, board_info()->n_outputs);
+    if (!err) {
+        irr_now_t n;
+        app_now(&n);
+        irr_engine_stop_all(&g_engine, &n);
+        g_cfg = tmp;
+        irr_engine_config_changed(&g_engine);
+        app_save_config();
+        if (x.has_location && (use_location || (g_set.lat == 0 && g_set.lon == 0))) {
+            app_location_set(&x.location);
+            loc_applied = true;
+        }
+        if (x.has_manual) g_set.manual_default_min = x.manual_default_min;
+        if (loc_applied || x.has_manual) app_save_settings();
+    }
+    app_unlock();
+    if (!err) {
+        if (loc_applied) weather_refresh_now();
+        app_notify();
+    }
+    return err;
+}
+
 cJSON *app_info_json(void)
 {
     const esp_app_desc_t *d = esp_app_get_description();
     cJSON *j = cJSON_CreateObject();
-    cJSON_AddStringToObject(j, "model", board_info()->n_outputs > 6 ? "IRR-8" : "IRR-4");
+    cJSON_AddStringToObject(j, "model", app_model());
     cJSON_AddStringToObject(j, "board", board_info()->name);
     cJSON_AddNumberToObject(j, "outputs", board_info()->n_outputs);
     cJSON_AddNumberToObject(j, "zones", g_cfg.n_zones);
