@@ -103,7 +103,7 @@ export interface Info {
   temp_pins?: { gpio: number; note?: 'rx' | 'tx' }[];
   uptime: number;
   free_heap: number;
-  network: { connected: boolean; ssid: string; ip: string; rssi: number; ap: boolean; ap_ssid: string; repeater?: boolean; repeater_clients?: number };
+  network: { connected: boolean; ssid: string; ip: string; hostname?: string; rssi: number; ap: boolean; ap_ssid: string; repeater?: boolean; repeater_clients?: number };
   /* absent = ESP32 defaults (all true); link/repeater absent = not supported (Sonoff) */
   caps?: { ws?: boolean; tokens?: boolean; history?: boolean; ota_two_step?: boolean; link?: boolean; repeater?: boolean };
   /* master / zone extender (docs/LINK.md); absent = controller */

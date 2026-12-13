@@ -422,6 +422,7 @@ cJSON *app_info_json(void)
     cJSON_AddBoolToObject(n, "connected", g_net.sta_connected);
     cJSON_AddStringToObject(n, "ssid", g_set.wifi_ssid);
     cJSON_AddStringToObject(n, "ip", g_net.ip);
+    cJSON_AddStringToObject(n, "hostname", g_net.hostname);
     cJSON_AddNumberToObject(n, "rssi", g_net.rssi);
     cJSON_AddBoolToObject(n, "ap", g_net.ap_active);
     cJSON_AddStringToObject(n, "ap_ssid", g_net.ap_ssid);

@@ -89,6 +89,7 @@ typedef struct {
     char rep_ip[16];
     char ip[16];
     char ap_ssid[33];
+    char hostname[16];          /* evapo-<id>, also the mDNS name */
     char ap_pass[17];
     int8_t rssi;
 } net_status_t;

@@ -61,7 +61,11 @@ export function Setup() {
       <div class="stack" style="text-align:center">
         <div style="font-size:44px">✅</div>
         <h2>{t('All set')}</h2>
-        <p class="muted">{t("The controller is restarting and joining {0}. Reconnect your phone to that network, then open the address shown on the controller's display.", ssid)}</p>
+        {info?.network.hostname ? <>
+          <p class="muted">{t('The controller is restarting and joining {0}. Reconnect your phone to that network, then open this address:', ssid)}</p>
+          <p><a href={`http://${info.network.hostname}.local/`}><b>{info.network.hostname}.local</b></a></p>
+          <p class="muted"><small>{t('If it does not open, use the IP address from your router or the display.')}</small></p>
+        </> : <p class="muted">{t("The controller is restarting and joining {0}. Reconnect your phone to that network, then open the address shown on the controller's display.", ssid)}</p>}
       </div>
     );
   } else if (step === 0) {

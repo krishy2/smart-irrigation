@@ -152,8 +152,8 @@ export function seed(s: Scenario) {
     model: 'IRR-8', board: 'ZoneFlow rev A', outputs: 9, fw: '0.1.0', build: 'Dec 12 2026', name: 'Garden controller',
     provisioned: !s.setup, rain_input: true, temp_pins: [{ gpio: 5 }, { gpio: 6 }], uptime: 273840, free_heap: 182344,
     network: s.setup
-      ? { connected: false, ssid: '', ip: '192.168.4.1', rssi: 0, ap: true, ap_ssid: 'Evapo-3F2A' }
-      : { connected: true, ssid: 'HomeNet', ip: '192.168.1.48', rssi: -58, ap: false, ap_ssid: 'Evapo-3F2A', repeater: false, repeater_clients: 0 },
+      ? { connected: false, ssid: '', ip: '192.168.4.1', hostname: 'evapo-a13f2a', rssi: 0, ap: true, ap_ssid: 'Evapo-3F2A' }
+      : { connected: true, ssid: 'HomeNet', ip: '192.168.1.48', hostname: 'evapo-a13f2a', rssi: -58, ap: false, ap_ssid: 'Evapo-3F2A', repeater: false, repeater_clients: 0 },
     caps: { link: true, repeater: true }, role: 'controller',
     ext_outputs: [1, 2, 3, 4].map((i) => ({ output: 15 + i, label: `Shed · ${i}`, online: true })),
   };
@@ -470,7 +470,7 @@ export async function mockFetch(method: string, path: string, body?: any): Promi
     // The real controller restarts and joins the home network; here it comes back after a few seconds.
     setTimeout(() => {
       info.provisioned = true;
-      info.network = { connected: true, ssid: b.wifi_ssid || 'HomeNet', ip: '192.168.1.48', rssi: -58, ap: false, ap_ssid: info.network.ap_ssid };
+      info.network = { connected: true, ssid: b.wifi_ssid || 'HomeNet', ip: '192.168.1.48', hostname: info.network.hostname, rssi: -58, ap: false, ap_ssid: info.network.ap_ssid };
       state.time_valid = true;
       sc.setup = false;
       hooks.onReset?.();

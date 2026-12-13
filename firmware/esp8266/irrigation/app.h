@@ -65,6 +65,7 @@ struct net_status_t {
     bool ap_active;
     char ip[16];
     char ap_ssid[24];
+    char hostname[16];          /* evapo-<id>, also the mDNS name */
     int8_t rssi;
 };
 

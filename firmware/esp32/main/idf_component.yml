@@ -1,0 +1,8 @@
+## mDNS lives outside ESP-IDF since v5.0. Fetched from GitHub (not the component registry)
+## so it also builds where components.espressif.com is unreachable.
+dependencies:
+  idf: ">=5.0"
+  espressif/mdns:
+    git: https://github.com/espressif/esp-protocols.git
+    path: components/mdns
+    version: mdns-v1.8.2

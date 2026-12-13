@@ -8,9 +8,13 @@
  *
  * Wi-Fi credentials are stored by the SDK (WiFi.persistent), so the minimal OTA image
  * can reconnect with them.
+ *
+ * mDNS (LEAmDNS): http://evapo-<id>.local plus an _http._tcp service; it re-announces by
+ * itself whenever the station (or the AP) gets an address.
  */
 #include <DNSServer.h>
 #include <ESP8266WiFi.h>
+#include <ESP8266mDNS.h>
 
 #include "app.h"
 
@@ -45,7 +49,8 @@ void net_start()
     snprintf(g_net.ap_ssid, sizeof(g_net.ap_ssid), "Evapo-%s", g_device_id + 2);
     WiFi.persistent(true);
     WiFi.setAutoReconnect(true);
-    WiFi.hostname(String("evapo-") + g_device_id);
+    snprintf(g_net.hostname, sizeof(g_net.hostname), "evapo-%s", g_device_id);
+    WiFi.hostname(g_net.hostname);
     String ssid = WiFi.SSID();      /* from SDK flash */
     if (ssid.length()) {
         WiFi.mode(WIFI_STA);
@@ -55,6 +60,13 @@ void net_start()
     s_disconnected_since = millis() | 1;
     if (!ssid.length() || !g_set.provisioned) set_ap(true);
     configTime(0, 0, "pool.ntp.org", "time.google.com");    /* UTC; local offset applied in app_now */
+    if (MDNS.begin(g_net.hostname)) {
+        MDNS.setInstanceName(g_set.device_name[0] ? g_set.device_name : g_net.hostname);
+        MDNS.addService("http", "tcp", 80);
+        MDNS.addServiceTxt("http", "tcp", "model", FW_MODEL);
+        MDNS.addServiceTxt("http", "tcp", "fw", FW_VERSION);
+        MDNS.addServiceTxt("http", "tcp", "id", g_device_id);
+    }
 }
 
 void net_set_wifi(const char *ssid, const char *pass)
@@ -91,6 +103,7 @@ cJSON *net_scan_json()
 void net_loop()
 {
     if (g_net.ap_active) s_dns.processNextRequest();
+    MDNS.update();
     static uint32_t last;
     uint32_t now = millis();
     if (now - last < 500) return;

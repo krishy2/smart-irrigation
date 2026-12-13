@@ -8,10 +8,13 @@
  *                needed, the AP interface runs a second network (own SSID/password) that is
  *                NAT-routed to the home Wi-Fi (lwIP NAPT). One radio: same channel as the
  *                home network, roughly half the air time, a few Mbit/s at best.
+ * mDNS:          http://evapo-<id>.local (id = last 3 bytes of the station MAC, same as the
+ *                Sonoff) plus an _http._tcp service with model/fw/id TXT records.
  */
 #include <string.h>
 
 #include "app.h"
+#include "esp_app_desc.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -19,6 +22,7 @@
 #include "esp_netif_sntp.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "mdns.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "dhcpserver/dhcpserver.h"
@@ -284,13 +288,34 @@ cJSON *net_scan_json(void)
     return arr;
 }
 
+static void mdns_start(void)
+{
+    if (mdns_init() != ESP_OK) {
+        ESP_LOGW(TAG, "mDNS init failed");
+        return;
+    }
+    mdns_hostname_set(g_net.hostname);
+    mdns_instance_name_set(g_set.device_name[0] ? g_set.device_name : g_net.hostname);
+    const esp_app_desc_t *d = esp_app_get_description();
+    mdns_txt_item_t txt[] = {
+        { "model", CONFIG_IDF_TARGET },
+        { "fw", d->version },
+        { "id", g_net.hostname + 6 },
+    };
+    mdns_service_add(NULL, "_http", "_tcp", 80, txt, sizeof(txt) / sizeof(txt[0]));
+    ESP_LOGI(TAG, "mDNS: %s.local", g_net.hostname);
+}
+
 void net_start(void)
 {
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     s_sta = esp_netif_create_default_wifi_sta();
     s_ap = esp_netif_create_default_wifi_ap();
-    esp_netif_set_hostname(s_sta, "evapo");
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    snprintf(g_net.hostname, sizeof(g_net.hostname), "evapo-%02x%02x%02x", mac[3], mac[4], mac[5]);
+    esp_netif_set_hostname(s_sta, g_net.hostname);
 
     wifi_init_config_t wc = WIFI_INIT_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_wifi_init(&wc));
@@ -308,6 +333,8 @@ void net_start(void)
 
     esp_sntp_config_t sc = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
     esp_netif_sntp_init(&sc);
+
+    mdns_start();
 
     xTaskCreate(dns_task, "dns", 3072, NULL, 3, NULL);
     xTaskCreate(net_task, "net", 4096, NULL, 3, NULL);

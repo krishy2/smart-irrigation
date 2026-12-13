@@ -360,6 +360,11 @@ const HU: Record<string, string> = {
   'All set': 'Kész is',
   'The controller is restarting and joining {0}. Reconnect your phone to that network, then open the address shown on the controller\'s display.':
     'A vezérlő újraindul, és csatlakozik ehhez: {0}. Csatlakoztasd a telefonod is erre a hálózatra, majd nyisd meg a vezérlő kijelzőjén látható címet.',
+  'The controller is restarting and joining {0}. Reconnect your phone to that network, then open this address:':
+    'A vezérlő újraindul, és csatlakozik ehhez: {0}. Csatlakoztasd a telefonod is erre a hálózatra, majd nyisd meg ezt a címet:',
+  'If it does not open, use the IP address from your router or the display.': 'Ha nem nyílik meg, használd a routerben vagy a kijelzőn látható IP-címet.',
+  'Local address': 'Helyi cím',
+  'Works on phones and computers on the same Wi-Fi': 'Ugyanazon a Wi-Fi-n lévő telefonról és számítógépről működik',
   'Set up your Evapo controller': 'Az Evapo vezérlő beállítása',
   'Takes about two minutes: connect to Wi-Fi, set the location for the weather forecast, name your zones and choose a password.':
     'Körülbelül két perc: csatlakozás a Wi-Fi-hez, helyszín megadása az időjárás-előrejelzéshez, a zónák elnevezése és jelszó választása.',

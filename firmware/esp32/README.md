@@ -44,6 +44,10 @@ Not yet ported from ZoneFlow: per-zone current sensing, zero-cross supervision, 
 - OTA via web UI, with rollback if the new image does not confirm within 60 s.
 - API: see [docs/HTTP_API.md](../../docs/HTTP_API.md) and [docs/MQTT.md](../../docs/MQTT.md).
 
+## mDNS
+
+`http://evapo-<id>.local` (id = last 3 bytes of the station MAC) plus an `_http._tcp` service (TXT: model, fw, id). The `espressif/mdns` component is fetched from GitHub by the component manager at the first build (see `main/idf_component.yml`), not from the registry. Cost on the S3: +32.3 KB flash, +2.3 KB static RAM, plus its task stack (4 KB) and a few KB heap.
+
 ## Not available in this build
 
-mDNS and a general embedded MQTT broker (for Home Assistant/Control4 without a site broker) need components from the Espressif registry; they are deferred. The small broker in `link_broker.c` serves zone extenders only.
+A general embedded MQTT broker (for Home Assistant/Control4 without a site broker) needs a component from the Espressif registry; it is deferred. The small broker in `link_broker.c` serves zone extenders only.

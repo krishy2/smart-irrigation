@@ -103,6 +103,11 @@ export function SettingsPage() {
           <Setting k={t('Wi-Fi')} d={info.network.ip}>
             <span class="row">{info.network.ssid} <SignalBars rssi={info.network.rssi} /></span>
           </Setting>
+          {info.network.connected && info.network.hostname && (
+            <Setting k={t('Local address')} d={t('Works on phones and computers on the same Wi-Fi')}>
+              <a href={`http://${info.network.hostname}.local/`}><small>{info.network.hostname}.local</small></a>
+            </Setting>
+          )}
           <Setting k={t('Board')} d={t('{0} outputs', info.outputs)}><small>{info.board}</small></Setting>
           <Setting k={t('Firmware')} d={`${info.fw}${t(' · up {0}', dur(info.uptime))}${info.ota ? t(' · {0} KB free for updates', Math.floor(info.ota.free / 1024)) : ''}`}>
             <label class="btn sm">{t('Upload .bin')}<input type="file" accept=".bin,.gz" hidden onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) ota(f); }} /></label>
