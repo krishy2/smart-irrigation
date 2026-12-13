@@ -2,7 +2,7 @@
 // Android Chrome fires beforeinstallprompt only on HTTPS; on the plain-HTTP LAN page it normally
 // doesn't, so the steps are the usual path there too. The prompt is used whenever it does fire.
 import { useState } from 'preact/hooks';
-import { kiosk } from './api';
+import { kiosk, useStore } from './api';
 import { Modal } from './components';
 import { t } from './i18n';
 
@@ -29,6 +29,8 @@ const Share = () => (
 
 function Steps() {
   const other = /CriOS|FxiOS|EdgiOS/.test(ua);
+  const host = useStore().info?.network.hostname;
+  const byIp = /^[\d.]+$/.test(location.hostname);
   return (
     <div class="stack" style="gap:10px">
       {ios ? (
@@ -46,7 +48,13 @@ function Steps() {
         <p style="margin:0">{t('Open this page on your phone or tablet and use “Add to Home Screen” from the browser menu.')}</p>
       )}
       {android && <small class="muted">{t('The icon opens Evapo in Chrome, not full screen: the controller has no HTTPS.')}</small>}
-      <small class="muted">{t('The icon works only on your home Wi-Fi. Reserve the controller’s IP address in your router so it keeps working.')}</small>
+      {host && byIp ? (
+        <small class="muted">{t('Tip: open {0} first and add that page instead, so the icon keeps working if the IP address changes (Android: depends on the phone).', `http://${host}.local`)}</small>
+      ) : !host || byIp ? (
+        <small class="muted">{t('The icon works only on your home Wi-Fi. Reserve the controller’s IP address in your router so it keeps working.')}</small>
+      ) : (
+        <small class="muted">{t('The icon works only on your home Wi-Fi.')}</small>
+      )}
     </div>
   );
 }

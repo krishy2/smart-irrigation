@@ -379,6 +379,9 @@ const HU: Record<string, string> = {
     'A vezérlő újraindul, és csatlakozik ehhez: {0}. Csatlakoztasd a telefonod is erre a hálózatra, majd nyisd meg ezt a címet:',
   'If it does not open, use the IP address from your router or the display.': 'Ha nem nyílik meg, használd a routerben vagy a kijelzőn látható IP-címet.',
   'Local address': 'Helyi cím',
+  'Tip: open {0} first and add that page instead, so the icon keeps working if the IP address changes (Android: depends on the phone).':
+    'Tipp: előbb nyisd meg ezt: {0}, és azt az oldalt add hozzá, így az ikon akkor is működik, ha az IP-cím megváltozik (Androidon telefonfüggő).',
+  'The icon works only on your home Wi-Fi.': 'Az ikon csak az otthoni Wi-Fi-n működik.',
   'Works on phones and computers on the same Wi-Fi': 'Ugyanazon a Wi-Fi-n lévő telefonról és számítógépről működik',
   'Set up your Evapo controller': 'Az Evapo vezérlő beállítása',
   'Takes about two minutes: connect to Wi-Fi, set the location for the weather forecast, name your zones and choose a password.':
