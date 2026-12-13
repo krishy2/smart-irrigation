@@ -75,6 +75,25 @@ static void render(void)
         return;
     }
 
+    if (g_set.role == ROLE_EXTENDER) {
+        bool conn, fs;
+        uint16_t mask;
+        link_ext_summary(&conn, &fs, &mask);
+        fb_text(0, 0, " ZONE EXTENDER      ", true);
+        snprintf(line, sizeof(line), "Master %.13s", g_set.link_host[0] ? g_set.link_host : "not set");
+        fb_text(0, 2, line, false);
+        fb_text(0, 3, conn ? (fs ? "Linked, no command" : "Linked") : "Not connected", false);
+        uint8_t n = board_info()->n_outputs > LINK_STRIDE ? LINK_STRIDE : board_info()->n_outputs;
+        int k = 0;
+        for (uint8_t i = 0; i < n && k < 20; i++) line[k++] = ((mask >> i) & 1) ? (char)('1' + (i % 9)) : '.';
+        line[k] = 0;
+        fb_text(0, 5, line, false);
+        snprintf(line, sizeof(line), "IP %s", g_net.ip[0] ? g_net.ip : "-");
+        fb_text(0, 7, line, false);
+        app_unlock();
+        return;
+    }
+
     if (now.valid) {
         snprintf(line, sizeof(line), "%02lu:%02lu", (unsigned long)(now.sec_of_day / 3600), (unsigned long)(now.sec_of_day / 60 % 60));
     } else {

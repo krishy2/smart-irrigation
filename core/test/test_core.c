@@ -633,6 +633,28 @@ static void test_api(void)
     CHECK(!r.ok);
 }
 
+/* Sparse output numbering (ESP32 zone extenders): firmware hook replaces `output < n_outputs`. */
+static bool ext_valid(uint8_t out) { return out < 8 || (out >= 16 && out < 20); }
+
+static void test_output_hook(void)
+{
+    irr_config_t c;
+    irr_config_defaults(&c, 4);
+    c.zones[3].output = 17;
+    CHECK(irr_config_validate(&c, 8) != NULL);      /* no hook: out of range */
+    irr_output_valid = ext_valid;
+    CHECK(irr_config_validate(&c, 8) == NULL);
+    c.zones[3].output = 21;
+    CHECK(irr_config_validate(&c, 8) != NULL);
+    c.zones[3].output = 3;
+    c.master.enabled = true;
+    c.master.output = 18;
+    CHECK(irr_config_validate(&c, 8) == NULL);      /* master valve on an extender output */
+    c.master.output = 12;
+    CHECK(irr_config_validate(&c, 8) != NULL);
+    irr_output_valid = NULL;
+}
+
 int main(void)
 {
     test_calendar();
@@ -647,6 +669,7 @@ int main(void)
     test_validate();
     test_dormancy();
     test_api();
+    test_output_hook();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

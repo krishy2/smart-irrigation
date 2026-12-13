@@ -116,6 +116,8 @@ const irr_program_t *irr_find_program(const irr_config_t *cfg, uint8_t program_i
     return NULL;
 }
 
+bool (*irr_output_valid)(uint8_t output) = 0;
+
 const char *irr_config_validate(const irr_config_t *cfg, uint8_t n_outputs)
 {
     if (cfg->n_zones == 0 || cfg->n_zones > IRR_MAX_ZONES) {
@@ -134,7 +136,7 @@ const char *irr_config_validate(const irr_config_t *cfg, uint8_t n_outputs)
                 return "duplicate zone id";
             }
         }
-        if (z->output >= n_outputs) {
+        if (irr_output_valid ? !irr_output_valid(z->output) : z->output >= n_outputs) {
             return "zone output out of range";
         }
         if (cfg->master.enabled && z->output == cfg->master.output) {
@@ -156,7 +158,7 @@ const char *irr_config_validate(const irr_config_t *cfg, uint8_t n_outputs)
          cfg->dormancy.resume_days < 1 || cfg->dormancy.resume_days > 30)) {
         return "dormancy parameters out of range";
     }
-    if (cfg->master.enabled && cfg->master.output >= n_outputs) {
+    if (cfg->master.enabled && (irr_output_valid ? !irr_output_valid(cfg->master.output) : cfg->master.output >= n_outputs)) {
         return "master output out of range";
     }
     for (uint8_t i = 0; i < cfg->n_programs; i++) {

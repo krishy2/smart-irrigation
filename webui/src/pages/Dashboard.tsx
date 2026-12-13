@@ -190,7 +190,7 @@ export function Dashboard() {
                   <span>{st?.on ? '💧' : ZONE_TYPES[z.type].icon}</span>
                 </div>
                 <div class="n" style="margin-top:8px">{z.name}</div>
-                <div class="s">{st?.on ? t('{0} left', dur(st.remaining)) : z.enabled ? t('Soil deficit {0} mm', st?.deficit.toFixed(1) ?? '') : t('Disabled')}</div>
+                <div class="s">{st?.offline ? <span style="color:var(--danger)">{t('Extender offline')}</span> : st?.on ? t('{0} left', dur(st.remaining)) : z.enabled ? t('Soil deficit {0} mm', st?.deficit.toFixed(1) ?? '') : t('Disabled')}</div>
               </button>
             );
           })}

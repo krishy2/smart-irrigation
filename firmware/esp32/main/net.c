@@ -1,9 +1,13 @@
 /*
- * Wi-Fi station, SoftAP fallback with captive DNS, SNTP.
+ * Wi-Fi station, SoftAP fallback with captive DNS, SNTP, optional Wi-Fi repeater.
  *
  * Unprovisioned: AP (+STA for scanning) until setup is completed.
  * Provisioned:   STA; if not connected for AP_FALLBACK_S the AP comes up while STA keeps
  *                retrying. The AP goes down 60 s after STA connects.
+ * Repeater:      (settings, off by default) while STA is connected and the setup AP is not
+ *                needed, the AP interface runs a second network (own SSID/password) that is
+ *                NAT-routed to the home Wi-Fi (lwIP NAPT). One radio: same channel as the
+ *                home network, roughly half the air time, a few Mbit/s at best.
  */
 #include <string.h>
 
@@ -17,6 +21,7 @@
 #include "esp_wifi.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "dhcpserver/dhcpserver.h"
 #include "nvs.h"
 
 #define AP_FALLBACK_S 300
@@ -27,6 +32,11 @@ static esp_netif_t *s_sta, *s_ap;
 static int64_t s_disconnected_since;
 static int64_t s_connected_at;
 static bool s_force_ap;
+
+typedef enum { APM_OFF = 0, APM_SETUP, APM_REPEATER } ap_mode_t;
+static ap_mode_t s_ap_mode;
+static volatile bool s_rep_reapply;
+static uint32_t s_rep_sta_ip;       /* STA address the repeater was set up for */
 
 static int64_t now_s(void) { return esp_timer_get_time() / 1000000; }
 
@@ -53,28 +63,92 @@ static void ap_credentials(void)
     g_net.ap_pass[8] = 0;
 }
 
-static void set_ap(bool on)
+/* AP interface address and the DNS server its DHCP hands out. */
+static void ap_netif_setup(uint8_t third_octet, const esp_netif_dns_info_t *dns)
 {
-    if (on == g_net.ap_active) {
+    esp_netif_ip_info_t ip = { 0 };
+    esp_netif_set_ip4_addr(&ip.ip, 192, 168, third_octet, 1);
+    esp_netif_set_ip4_addr(&ip.gw, 192, 168, third_octet, 1);
+    esp_netif_set_ip4_addr(&ip.netmask, 255, 255, 255, 0);
+    esp_netif_dns_info_t d = { 0 };
+    if (dns) {
+        d = *dns;
+    } else {                        /* setup AP: we are the (captive) DNS */
+        d.ip.type = ESP_IPADDR_TYPE_V4;
+        d.ip.u_addr.ip4 = ip.ip;
+    }
+    uint8_t offer = OFFER_DNS;
+    esp_netif_dhcps_stop(s_ap);
+    esp_netif_set_ip_info(s_ap, &ip);
+    esp_netif_dhcps_option(s_ap, ESP_NETIF_OP_SET, ESP_NETIF_DOMAIN_NAME_SERVER, &offer, sizeof(offer));
+    esp_netif_set_dns_info(s_ap, ESP_NETIF_DNS_MAIN, &d);
+    esp_netif_dhcps_start(s_ap);
+    snprintf(g_net.rep_ip, sizeof(g_net.rep_ip), "192.168.%u.1", third_octet);
+}
+
+static void set_ap_mode(ap_mode_t m)
+{
+    if (m == s_ap_mode && !(m == APM_REPEATER && s_rep_reapply)) {
         return;
     }
-    if (on) {
-        wifi_config_t ap = { 0 };
-        strncpy((char *)ap.ap.ssid, g_net.ap_ssid, sizeof(ap.ap.ssid));
-        ap.ap.ssid_len = strlen(g_net.ap_ssid);
-        strncpy((char *)ap.ap.password, g_net.ap_pass, sizeof(ap.ap.password));
-        ap.ap.authmode = WIFI_AUTH_WPA2_PSK;
-        ap.ap.max_connection = 4;
-        ap.ap.channel = 1;
-        esp_wifi_set_mode(WIFI_MODE_APSTA);
-        esp_wifi_set_config(WIFI_IF_AP, &ap);
-        ESP_LOGI(TAG, "AP on: %s", g_net.ap_ssid);
-    } else {
+    s_rep_reapply = false;
+    if (s_ap_mode == APM_REPEATER) {
+        esp_netif_napt_disable(s_ap);
+    }
+    if (m == APM_OFF) {
         esp_wifi_set_mode(WIFI_MODE_STA);
         ESP_LOGI(TAG, "AP off");
+    } else {
+        wifi_config_t ap = { 0 };
+        const char *ssid = m == APM_SETUP ? g_net.ap_ssid : g_set.rep_ssid;
+        const char *pass = m == APM_SETUP ? g_net.ap_pass : g_set.rep_pass;
+        strncpy((char *)ap.ap.ssid, ssid, sizeof(ap.ap.ssid));
+        ap.ap.ssid_len = strlen(ssid);
+        strncpy((char *)ap.ap.password, pass, sizeof(ap.ap.password));
+        ap.ap.authmode = WIFI_AUTH_WPA2_PSK;
+        ap.ap.pmf_cfg.capable = true;
+        ap.ap.max_connection = m == APM_SETUP ? 4 : 6;
+        ap.ap.channel = 1;
+        wifi_ap_record_t up;
+        if (esp_wifi_sta_get_ap_info(&up) == ESP_OK) {
+            ap.ap.channel = up.primary;     /* one radio: the AP must share the home network's channel */
+        }
+        esp_wifi_set_mode(WIFI_MODE_APSTA);
+        esp_wifi_set_config(WIFI_IF_AP, &ap);
+        if (m == APM_SETUP) {
+            ap_netif_setup(4, NULL);
+            ESP_LOGI(TAG, "AP on: %s", g_net.ap_ssid);
+        } else {
+            /* different subnet from the home network, or NAT cannot route */
+            esp_netif_ip_info_t sta;
+            esp_netif_get_ip_info(s_sta, &sta);
+            uint8_t third = (esp_ip4_addr3(&sta.ip) == 4 && esp_ip4_addr1(&sta.ip) == 192 && esp_ip4_addr2(&sta.ip) == 168) ? 44 : 4;
+            esp_netif_dns_info_t dns;
+            esp_netif_get_dns_info(s_sta, ESP_NETIF_DNS_MAIN, &dns);
+            ap_netif_setup(third, &dns);
+            esp_netif_set_default_netif(s_sta);
+            if (esp_netif_napt_enable(s_ap) != ESP_OK) {
+                ESP_LOGE(TAG, "NAPT enable failed");
+            }
+            s_rep_sta_ip = sta.ip.addr;
+            ESP_LOGI(TAG, "repeater on: %s (192.168.%u.0/24, channel %u)", g_set.rep_ssid, third, ap.ap.channel);
+        }
     }
-    g_net.ap_active = on;
+    s_ap_mode = m;
+    g_net.ap_active = m == APM_SETUP;
+    g_net.rep_active = m == APM_REPEATER;
+    if (m != APM_REPEATER) g_net.rep_clients = 0;
     app_notify();
+}
+
+static void set_ap(bool on)
+{
+    set_ap_mode(on ? APM_SETUP : (g_set.rep_enabled && g_net.sta_connected ? APM_REPEATER : APM_OFF));
+}
+
+void net_apply_repeater(void)
+{
+    s_rep_reapply = true;   /* picked up by net_task within 5 s */
 }
 
 static void connect_sta(void)
@@ -169,6 +243,15 @@ static void net_task(void *arg)
         if (s_force_ap && g_net.sta_connected && t - s_connected_at > 600) {
             s_force_ap = false;
         }
+        if (s_ap_mode == APM_REPEATER && g_net.sta_connected) {
+            esp_netif_ip_info_t sta;
+            if (esp_netif_get_ip_info(s_sta, &sta) == ESP_OK && sta.ip.addr != s_rep_sta_ip) {
+                s_rep_reapply = true;   /* new home address / DNS after reconnect */
+            }
+            wifi_sta_list_t l;
+            if (esp_wifi_ap_get_sta_list(&l) == ESP_OK) g_net.rep_clients = (uint8_t)l.num;
+        }
+        if (s_rep_reapply && s_ap_mode != APM_REPEATER) s_rep_reapply = false;
         set_ap(want_ap);
     }
 }

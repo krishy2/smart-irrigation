@@ -175,6 +175,10 @@ const irr_program_t *irr_find_program(const irr_config_t *cfg, uint8_t program_i
 /* Returns NULL when valid, otherwise a static error string. */
 const char *irr_config_validate(const irr_config_t *cfg, uint8_t n_outputs);
 
+/* Optional firmware check for sparse output numbering (e.g. outputs on zone extenders).
+ * When set, zone outputs are checked with it instead of `output < n_outputs`. */
+extern bool (*irr_output_valid)(uint8_t output);
+
 #ifdef __cplusplus
 }
 #endif

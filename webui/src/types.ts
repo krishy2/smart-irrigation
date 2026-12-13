@@ -49,6 +49,8 @@ export interface ZoneState {
   on: boolean;
   remaining: number;
   deficit: number;
+  /* true = zone is on a zone extender that is not connected */
+  offline?: boolean;
 }
 
 export interface State {
@@ -101,9 +103,13 @@ export interface Info {
   temp_pins?: { gpio: number; note?: 'rx' | 'tx' }[];
   uptime: number;
   free_heap: number;
-  network: { connected: boolean; ssid: string; ip: string; rssi: number; ap: boolean; ap_ssid: string };
-  /* absent = ESP32 defaults (all true) */
-  caps?: { ws?: boolean; tokens?: boolean; history?: boolean; ota_two_step?: boolean };
+  network: { connected: boolean; ssid: string; ip: string; rssi: number; ap: boolean; ap_ssid: string; repeater?: boolean; repeater_clients?: number };
+  /* absent = ESP32 defaults (all true); link/repeater absent = not supported (Sonoff) */
+  caps?: { ws?: boolean; tokens?: boolean; history?: boolean; ota_two_step?: boolean; link?: boolean; repeater?: boolean };
+  /* master / zone extender (docs/LINK.md); absent = controller */
+  role?: 'controller' | 'extender';
+  /* controller: outputs on paired zone extenders, usable by zones */
+  ext_outputs?: { output: number; label: string; online: boolean }[];
   ota?: { free: number; size: number; minimal: boolean };
 }
 
@@ -156,6 +162,35 @@ export interface Settings {
   manual_default_min: number;
   temp_pin?: number;       /* -1 = none */
   temp_offset?: number;    /* °C */
+  role?: 'controller' | 'extender';
+  link_enabled?: boolean;
+  link_host?: string;
+  link_code?: string;      /* write only */
+  link_code_set?: boolean;
+  rep_enabled?: boolean;
+  rep_ssid?: string;
+  rep_pass?: string;       /* write only */
+  rep_pass_set?: boolean;
   tokens: { id: number; name: string; scope: number }[];
   irrigation: Irrigation;
 }
+
+export interface Extender {
+  slot: number;
+  id: string;
+  name: string;
+  outputs: number;
+  online: boolean;
+  ip: string;
+  rssi: number;
+  fw: string;
+  mask: number;
+  failsafe: boolean;
+  fault: string;
+  zones: number[];
+}
+
+/* GET /api/link */
+export type LinkStatus =
+  | { role: 'controller'; enabled: boolean; listening: boolean; ip: string; port: number; code: string; slots: number; extenders: Extender[] }
+  | { role: 'extender'; id: string; host: string; code_set: boolean; connected: boolean; failsafe: boolean; outputs: number; mask: number; last_cmd: number; fault: string };

@@ -6,6 +6,8 @@ set(IRR_CORE_SRCS src/model.c src/weather.c src/engine.c src/json.c src/api.c)
 
 if(ESP_PLATFORM)
     idf_component_register(SRCS ${IRR_CORE_SRCS} INCLUDE_DIRS include REQUIRES json)
+    # ESP32: room for zones on up to 3 zone extenders (docs/LINK.md), larger config payloads
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC IRR_MAX_ZONES=32 IRR_API_MAX_PAYLOAD=8192)
     return()
 endif()
 

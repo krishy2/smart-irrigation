@@ -20,6 +20,9 @@ export function Setup() {
   const [pw2, setPw2] = useState('');
   const [err, setErr] = useState('');
   const [done, setDone] = useState(false);
+  const [role, setRole] = useState<'controller' | 'extender'>('controller');
+  const [host, setHost] = useState('');
+  const [code, setCode] = useState('');
 
   useEffect(() => {
     api<Net[]>('GET', '/api/wifi/scan').then((n) => {
@@ -31,17 +34,21 @@ export function Setup() {
     if (zones && !zs.length) setZs(zones.map((z) => ({ id: z.id, name: z.name, type: z.type })));
   }, [zones]);
 
-  const steps = ['Welcome', 'Wi-Fi', 'Location', 'Zones', 'Password'].map((x) => t(x));
+  const names = role === 'extender' ? ['Welcome', 'Wi-Fi', 'Master', 'Password'] : ['Welcome', 'Wi-Fi', 'Location', 'Zones', 'Password'];
+  const steps = names.map((x) => t(x === 'Master' ? 'Master|controller' : x));
+  const cur = names[step] ?? 'Password';
   const next = () => { setErr(''); setStep(step + 1); };
   const finish = async () => {
     if (pw.length < 8) return setErr(t('Use at least 8 characters.'));
     if (pw !== pw2) return setErr(t('Passwords do not match.'));
     try {
-      await api('POST', '/api/setup', {
-        wifi_ssid: ssid, wifi_pass: wpass, admin_password: pw, lat, lon, weather_enabled: lat !== 0 || lon !== 0,
-        utc_offset: -new Date().getTimezoneOffset() * 60, tz_name: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        zones: zs.map((z) => ({ id: z.id, name: z.name, type: z.type })),
-      });
+      await api('POST', '/api/setup', role === 'extender'
+        ? { wifi_ssid: ssid, wifi_pass: wpass, admin_password: pw, role, link_host: host, link_code: code, weather_enabled: false }
+        : {
+          wifi_ssid: ssid, wifi_pass: wpass, admin_password: pw, lat, lon, weather_enabled: lat !== 0 || lon !== 0,
+          utc_offset: -new Date().getTimezoneOffset() * 60, tz_name: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          zones: zs.map((z) => ({ id: z.id, name: z.name, type: z.type })),
+        });
       setDone(true);
     } catch (e: any) {
       setErr(e.message);
@@ -67,10 +74,21 @@ export function Setup() {
         <div class="chips" style="justify-content:center">
           {LANGS.map(([v, l]) => <button class={`chip ${lang === v ? 'on' : ''}`} onClick={() => setLang(v as Lang)}>{l}</button>)}
         </div>
-        <button class="btn primary" onClick={next}>{t('Start')}</button>
+        <button class="btn primary" onClick={() => { setRole('controller'); next(); }}>{t('Start')}</button>
+        {info?.caps?.link && <button class="btn ghost sm" onClick={() => { setRole('extender'); next(); }}>{t('Set up as a zone extender of another Evapo')}</button>}
       </div>
     );
-  } else if (step === 1) {
+  } else if (cur === 'Master') {
+    body = (
+      <div class="stack">
+        <h2>{t('Connect to the master')}</h2>
+        <p class="muted" style="margin:0">{t('On the master controller open Settings → Zone extenders, turn on "Accept zone extenders" and copy its address and pairing code.')}</p>
+        <label class="field">{t('Master address')}<input type="text" value={host} placeholder="192.168.1.20" onInput={(e) => setHost((e.target as HTMLInputElement).value.trim())} /></label>
+        <label class="field">{t('Pairing code')}<input type="text" value={code} placeholder="ABCD-EFGH" onInput={(e) => setCode((e.target as HTMLInputElement).value)} /></label>
+        <button class="btn primary" disabled={!host || code.replace(/[-\s]/g, '').length < 6} onClick={next}>{t('Next')}</button>
+      </div>
+    );
+  } else if (cur === 'Wi-Fi') {
     body = (
       <div class="stack">
         <h2>{t('Choose your Wi-Fi')}</h2>
@@ -89,7 +107,7 @@ export function Setup() {
         <button class="btn primary" disabled={!ssid} onClick={next}>{t('Next')}</button>
       </div>
     );
-  } else if (step === 2) {
+  } else if (cur === 'Location') {
     body = (
       <div class="stack">
         <h2>{t('Where is the garden?')}</h2>
@@ -102,7 +120,7 @@ export function Setup() {
         <button class="btn primary" onClick={next}>{lat || lon ? t('Next') : t('Skip for now')}</button>
       </div>
     );
-  } else if (step === 3) {
+  } else if (cur === 'Zones') {
     body = (
       <div class="stack">
         <h2>{t('Name your zones')}</h2>

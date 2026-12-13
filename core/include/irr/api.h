@@ -17,7 +17,9 @@ extern "C" {
 #endif
 
 #define IRR_API_VERSION     1
+#ifndef IRR_API_MAX_PAYLOAD
 #define IRR_API_MAX_PAYLOAD 4096
+#endif
 
 typedef struct {
     double lat, lon;

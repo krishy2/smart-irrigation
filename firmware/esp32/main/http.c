@@ -567,6 +567,11 @@ static esp_err_t h_settings_put(httpd_req_t *r)
     cJSON_DeleteItemFromObject(j, "admin_salt");
     cJSON_DeleteItemFromObject(j, "admin_hash");
     cJSON_DeleteItemFromObject(j, "tokens");
+    cJSON_DeleteItemFromObject(j, "link_peers");    /* changed only via /api/link */
+    const cJSON *rp = cJSON_GetObjectItem(j, "rep_pass");
+    if (cJSON_IsString(rp) && !rp->valuestring[0]) cJSON_DeleteItemFromObject(j, "rep_pass");
+    const cJSON *lc = cJSON_GetObjectItem(j, "link_code");
+    if (cJSON_IsString(lc) && !lc->valuestring[0]) cJSON_DeleteItemFromObject(j, "link_code");
     const cJSON *mp = cJSON_GetObjectItem(j, "mqtt_pass");
     if (cJSON_IsString(mp) && !mp->valuestring[0]) cJSON_DeleteItemFromObject(j, "mqtt_pass");
     const cJSON *wp = cJSON_GetObjectItem(j, "wifi_pass");
@@ -589,8 +594,13 @@ static esp_err_t h_settings_put(httpd_req_t *r)
     bool old_mqtt = g_set.mqtt_enabled;
     strcpy(old_ssid, g_set.wifi_ssid);
     strcpy(old_uri, g_set.mqtt_uri);
+    uint8_t old_role = g_set.role;
+    bool old_rep = g_set.rep_enabled;
     settings_from_json(j, &g_set);
     app_save_settings();
+    bool role_changed = old_role != g_set.role;
+    bool link_changed = cJSON_GetObjectItem(j, "link_host") || cJSON_GetObjectItem(j, "link_code");
+    bool rep_changed = old_rep != g_set.rep_enabled || cJSON_GetObjectItem(j, "rep_ssid") || cJSON_GetObjectItem(j, "rep_pass");
     bool mqtt_changed = old_mqtt != g_set.mqtt_enabled || strcmp(old_uri, g_set.mqtt_uri) != 0 ||
                         cJSON_GetObjectItem(j, "mqtt_user") || cJSON_GetObjectItem(j, "mqtt_pass") ||
                         cJSON_GetObjectItem(j, "mqtt_base") ||
@@ -601,7 +611,9 @@ static esp_err_t h_settings_put(httpd_req_t *r)
     cJSON_Delete(j);
     if (mqtt_changed) mqtt_restart();
     if (cJSON_GetObjectItem(out, "lat")) weather_refresh_now();
-    if (wifi_changed) {
+    if (link_changed && !role_changed) link_reconfigure();
+    if (rep_changed) net_apply_repeater();
+    if (wifi_changed || role_changed) {     /* a role change restarts: different tasks run */
         cJSON_AddBoolToObject(out, "restarting", true);
         send_json(r, "200 OK", out);
         vTaskDelay(pdMS_TO_TICKS(500));
@@ -888,6 +900,33 @@ typedef struct {
     bool ws;
 } route_t;
 
+/* GET /api/link: master/extender status. POST /api/link/code: new pairing code.
+ * PUT /api/link/{slot} {"name"}: rename. DELETE /api/link/{slot}: remove extender and its zones. */
+static esp_err_t h_link(httpd_req_t *r)
+{
+    if (!auth(r, SCOPE_ADMIN)) return ESP_OK;
+    const char *err = NULL;
+    if (r->method == HTTP_POST && strcmp(r->uri, "/api/link/code") == 0) {
+        if (g_set.role != ROLE_CONTROLLER) return send_err(r, "409 Conflict", "role", "only on the controller");
+        link_new_code();
+    } else if (r->method == HTTP_PUT || r->method == HTTP_DELETE) {
+        int slot = path_id(r, "/api/link/", NULL, 0);
+        if (r->method == HTTP_DELETE) {
+            err = link_remove(slot);
+        } else {
+            cJSON *j = read_json(r);
+            const cJSON *n = cJSON_GetObjectItem(j, "name");
+            err = link_rename(slot, cJSON_IsString(n) ? n->valuestring : NULL);
+            cJSON_Delete(j);
+        }
+    }
+    if (err) return send_err(r, "400 Bad Request", "invalid", err);
+    app_lock();
+    cJSON *j = link_status_json();
+    app_unlock();
+    return send_json(r, "200 OK", j);
+}
+
 static const route_t ROUTES[] = {
     { "/api/info", HTTP_GET, h_info },
     { "/api/login", HTTP_POST, h_login },
@@ -921,6 +960,10 @@ static const route_t ROUTES[] = {
     { "/api/restore", HTTP_POST, h_restore },
     { "/api/reboot", HTTP_POST, h_reboot },
     { "/api/ota", HTTP_POST, h_ota },
+    { "/api/link", HTTP_GET, h_link },
+    { "/api/link/*", HTTP_POST, h_link },
+    { "/api/link/*", HTTP_PUT, h_link },
+    { "/api/link/*", HTTP_DELETE, h_link },
     { "/api/ws", HTTP_GET, h_ws, true },
     { "/*", HTTP_GET, h_static },
 };

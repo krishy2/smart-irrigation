@@ -66,9 +66,10 @@ function ZoneEditor({ zone, onClose }: { zone: Zone; onClose: () => void }) {
             <Toggle checked={z.use_master} onChange={(v) => set({ use_master: v })} />
           </div>
           <div class="setting">
-            <div><div class="k">{t('Output terminal')}</div><div class="d">{t('Board has {0} outputs', info?.outputs ?? 0)}</div></div>
-            <select style="width:110px" value={z.output} onChange={(e) => set({ output: +(e.target as HTMLSelectElement).value })}>
+            <div><div class="k">{t('Output terminal')}</div><div class="d">{info?.ext_outputs?.length ? t('This unit or a zone extender') : t('Board has {0} outputs', info?.outputs ?? 0)}</div></div>
+            <select style={info?.ext_outputs?.length ? 'width:170px' : 'width:110px'} value={z.output} onChange={(e) => set({ output: +(e.target as HTMLSelectElement).value })}>
               {Array.from({ length: info?.outputs ?? 8 }, (_, i) => <option value={i}>{t('Output {0}', i + 1)}</option>)}
+              {info?.ext_outputs?.map((o) => <option value={o.output}>{o.label}{o.online ? '' : t(' (offline)')}</option>)}
             </select>
           </div>
         </div>
@@ -92,7 +93,7 @@ function ZoneEditor({ zone, onClose }: { zone: Zone; onClose: () => void }) {
 }
 
 export function Zones() {
-  const { zones, state } = useStore();
+  const { zones, state, info } = useStore();
   const [edit, setEdit] = useState<Zone | null>(null);
   if (!zones) return null;
   return (
@@ -110,10 +111,12 @@ export function Zones() {
                 <div class="title">{ZONE_TYPES[z.type].icon} {z.name}</div>
                 <div class="sub">
                   {ZONE_TYPES[z.type].label} · {z.precip_rate} mm/h · Kc {z.kc}
+                  {z.output >= 16 ? ` · ${info?.ext_outputs?.find((o) => o.output === z.output)?.label ?? t('extender output')}` : ''}
                   {z.max_cycle ? t(' · cycle {0} / soak {1}', dur(z.max_cycle), dur(z.min_soak)) : ''}
                 </div>
               </div>
               {st?.on && <span class="pill green">💧 {dur(st.remaining)}</span>}
+              {st?.offline && <span class="pill red">{t('Extender offline')}</span>}
               {!z.enabled && <span class="pill">{t('Disabled')}</span>}
               {z.use_master && <span class="pill blue">{t('Master')}</span>}
               <span class="muted">›</span>

@@ -70,6 +70,8 @@ void settings_defaults(app_settings_t *s)
     snprintf(s->mqtt_base, sizeof(s->mqtt_base), "evapo/%02x%02x%02x", mac[3], mac[4], mac[5]);
     s->manual_default_min = 10;
     s->temp_pin = -1;
+    s->role = ROLE_CONTROLLER;
+    snprintf(s->rep_ssid, sizeof(s->rep_ssid), "Evapo-%02X%02X-Repeater", mac[4], mac[5]);
 }
 
 #define S(k, f) cJSON_AddStringToObject(j, k, s->f)
@@ -97,6 +99,11 @@ cJSON *settings_to_json(const app_settings_t *s, bool secrets)
     N("manual_default_min", manual_default_min);
     N("temp_pin", temp_pin);
     N("temp_offset", temp_offset);
+    cJSON_AddStringToObject(j, "role", s->role == ROLE_EXTENDER ? "extender" : "controller");
+    B("link_enabled", link_enabled);
+    S("link_host", link_host);
+    B("rep_enabled", rep_enabled);
+    S("rep_ssid", rep_ssid);
     cJSON *t = cJSON_AddArrayToObject(j, "tokens");
     for (int i = 0; i < MAX_TOKENS; i++) {
         if (!s->tokens[i].name[0]) continue;
@@ -112,8 +119,20 @@ cJSON *settings_to_json(const app_settings_t *s, bool secrets)
         S("admin_salt", admin_salt);
         S("admin_hash", admin_hash);
         S("mqtt_pass", mqtt_pass);
+        S("link_code", link_code);
+        S("rep_pass", rep_pass);
+        cJSON *pa = cJSON_AddArrayToObject(j, "link_peers");
+        for (int i = 0; i < LINK_SLOTS; i++) {
+            cJSON *x = cJSON_CreateObject();
+            cJSON_AddStringToObject(x, "id", s->peers[i].id);
+            cJSON_AddStringToObject(x, "name", s->peers[i].name);
+            cJSON_AddNumberToObject(x, "outputs", s->peers[i].outputs);
+            cJSON_AddItemToArray(pa, x);
+        }
     } else {
         cJSON_AddBoolToObject(j, "mqtt_pass_set", s->mqtt_pass[0] != 0);
+        cJSON_AddBoolToObject(j, "link_code_set", s->link_code[0] != 0);
+        cJSON_AddBoolToObject(j, "rep_pass_set", s->rep_pass[0] != 0);
     }
     return j;
 }
@@ -160,6 +179,42 @@ void settings_from_json(const cJSON *j, app_settings_t *s)
     if (gn(j, "manual_default_min", &d) && d >= 1 && d <= 240) s->manual_default_min = (uint16_t)d;
     if (gn(j, "temp_pin", &d)) s->temp_pin = board_temp_pin_ok((int)d) ? (int8_t)d : -1;
     if (gn(j, "temp_offset", &d) && d >= -10 && d <= 10) s->temp_offset = (float)d;
+    const cJSON *x = cJSON_GetObjectItemCaseSensitive(j, "role");
+    if (cJSON_IsString(x)) s->role = strcmp(x->valuestring, "extender") == 0 ? ROLE_EXTENDER : ROLE_CONTROLLER;
+    gb(j, "link_enabled", &s->link_enabled);
+    gs(j, "link_host", s->link_host, sizeof(s->link_host));
+    x = cJSON_GetObjectItemCaseSensitive(j, "link_code");
+    if (cJSON_IsString(x)) {
+        /* "abcd-efgh" -> "ABCDEFGH" */
+        char c[17];
+        size_t n = 0;
+        for (const char *p = x->valuestring; *p && n < sizeof(c) - 1; p++) {
+            if (*p == '-' || *p == ' ') continue;
+            c[n++] = (*p >= 'a' && *p <= 'z') ? (char)(*p - 32) : *p;
+        }
+        c[n] = 0;
+        if (n >= 6 || n == 0) memcpy(s->link_code, c, n + 1);
+    }
+    const cJSON *pa = cJSON_GetObjectItemCaseSensitive(j, "link_peers");
+    if (cJSON_IsArray(pa)) {
+        int i = 0;
+        const cJSON *e;
+        cJSON_ArrayForEach(e, pa) {
+            if (i >= LINK_SLOTS) break;
+            link_peer_t *p = &s->peers[i++];
+            memset(p, 0, sizeof(*p));
+            gs(e, "id", p->id, sizeof(p->id));
+            gs(e, "name", p->name, sizeof(p->name));
+            if (gn(e, "outputs", &d) && d >= 0 && d <= LINK_STRIDE) p->outputs = (uint8_t)d;
+        }
+    }
+    gb(j, "rep_enabled", &s->rep_enabled);
+    gs(j, "rep_ssid", s->rep_ssid, sizeof(s->rep_ssid));
+    x = cJSON_GetObjectItemCaseSensitive(j, "rep_pass");
+    if (cJSON_IsString(x) && (strlen(x->valuestring) >= 8 || !x->valuestring[0]) && strlen(x->valuestring) < sizeof(s->rep_pass)) {
+        snprintf(s->rep_pass, sizeof(s->rep_pass), "%s", x->valuestring);
+    }
+    if (!s->rep_ssid[0] || !s->rep_pass[0]) s->rep_enabled = false;
     const cJSON *t = cJSON_GetObjectItemCaseSensitive(j, "tokens");
     if (cJSON_IsArray(t)) {
         const cJSON *x;

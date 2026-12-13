@@ -4,6 +4,7 @@ import { Modal, Num, Setting, SignalBars, Toggle, toast } from '../components';
 import { LANGS, lang, setLang, t, type Lang } from '../i18n';
 import type { Settings } from '../types';
 import { dur } from '../util';
+import { LinkSettings } from './Link';
 
 export function SettingsPage() {
   const { info, state } = useStore();
@@ -31,10 +32,15 @@ export function SettingsPage() {
     try {
       const body: any = { ...dirty };
       if (mqttPass) body.mqtt_pass = mqttPass;
-      const r = await api<Settings>('PUT', '/api/settings', body);
+      const r = await api<Settings & { restarting?: boolean }>('PUT', '/api/settings', body);
       setS(r);
       setDirty({});
       setMqttPass('');
+      if (r.restarting) {
+        toast(t('Saved, restarting…'));
+        setTimeout(() => location.reload(), 8000);
+        return;
+      }
       refresh('info', 'weather');
       toast(t('Settings saved'));
     } catch (e: any) {
@@ -77,6 +83,7 @@ export function SettingsPage() {
   };
 
   const hasChanges = Object.keys(dirty).length > 0 || mqttPass;
+  const ext = info.role === 'extender';
   return (
     <div class="stack">
       <div class="page-head">
@@ -102,6 +109,7 @@ export function SettingsPage() {
           </Setting>
         </div>
 
+        {!ext && <>
         <div class="card">
           <h3>{t('Location and weather')}</h3>
           <Setting k={t('Use forecast')} d={t('Open-Meteo, every 3 hours')}><Toggle checked={s.weather_enabled} onChange={(v) => set({ weather_enabled: v })} /></Setting>
@@ -214,6 +222,9 @@ export function SettingsPage() {
           </div>
           <Setting k={t('Home Assistant discovery')}><Toggle checked={s.mqtt_ha_discovery} onChange={(v) => set({ mqtt_ha_discovery: v })} /></Setting>
         </div>
+        </>}
+
+        <LinkSettings s={s} set={set} />
 
         <div class="card">
           <h3>{t('Access')}</h3>

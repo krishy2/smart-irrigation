@@ -12,6 +12,7 @@
 #include "freertos/semphr.h"
 #include "irr/api.h"
 #include "irr/engine.h"
+#include "link.h"
 
 #define FW_VERSION "0.1.0"
 #define MAX_TOKENS 4
@@ -52,6 +53,18 @@ typedef struct {
     uint16_t manual_default_min;
     int8_t temp_pin;            /* DS18B20 GPIO, -1 = none */
     float temp_offset;          /* calibration, C */
+
+    /* master / zone extender link (link.h) */
+    uint8_t role;               /* link_role_t */
+    bool link_enabled;          /* controller: accept zone extenders */
+    char link_code[17];         /* controller: pairing code (generated); extender: code entered */
+    char link_host[64];         /* extender: master address */
+    link_peer_t peers[LINK_SLOTS];
+
+    /* Wi-Fi repeater (NAT router on the AP interface) */
+    bool rep_enabled;
+    char rep_ssid[33];
+    char rep_pass[65];
     api_token_t tokens[MAX_TOKENS];
 } app_settings_t;
 
@@ -70,7 +83,10 @@ typedef struct {
 
 typedef struct {
     bool sta_connected;
-    bool ap_active;
+    bool ap_active;             /* setup access point */
+    bool rep_active;            /* Wi-Fi repeater access point */
+    uint8_t rep_clients;
+    char rep_ip[16];
     char ip[16];
     char ap_ssid[33];
     char ap_pass[17];
@@ -141,6 +157,7 @@ void history_flush(void);
 void board_start(void);
 void net_start(void);
 void net_force_ap(void);
+void net_apply_repeater(void);   /* repeater settings changed */
 cJSON *net_scan_json(void);
 void http_start(void);
 void http_ws_broadcast(const char *topic, cJSON *data);  /* takes ownership of data */

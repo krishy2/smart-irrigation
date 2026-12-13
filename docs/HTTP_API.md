@@ -30,6 +30,11 @@ Base: `http://<device>/api`. JSON. Used by the device web UI (also when shown in
 | GET/POST/DELETE | `/api/tokens` | Integration tokens |
 | POST | `/api/ota` | Firmware upload (admin) |
 | GET | `/api/backup`, POST `/api/restore` | Full config export/import |
+| GET | `/api/link` | ESP32, admin: master/extender status, pairing code, paired extenders ([LINK.md](LINK.md)) |
+| POST | `/api/link/code` | Master: new pairing code |
+| PUT/DELETE | `/api/link/{slot}` | Master: rename (`{name}`) / remove an extender and its zones |
+
+ESP32 settings keys for the link and repeater (`PUT /api/settings`): `role` (`controller`/`extender`, restarts), `link_enabled`, `link_host`, `link_code`, `rep_enabled`, `rep_ssid`, `rep_pass`.
 
 ## Sonoff 4CH R2 differences
 

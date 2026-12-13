@@ -153,7 +153,9 @@ export function seed(s: Scenario) {
     provisioned: !s.setup, rain_input: true, temp_pins: [{ gpio: 5 }, { gpio: 6 }], uptime: 273840, free_heap: 182344,
     network: s.setup
       ? { connected: false, ssid: '', ip: '192.168.4.1', rssi: 0, ap: true, ap_ssid: 'Evapo-3F2A' }
-      : { connected: true, ssid: 'HomeNet', ip: '192.168.1.48', rssi: -58, ap: false, ap_ssid: 'Evapo-3F2A' },
+      : { connected: true, ssid: 'HomeNet', ip: '192.168.1.48', rssi: -58, ap: false, ap_ssid: 'Evapo-3F2A', repeater: false, repeater_clients: 0 },
+    caps: { link: true, repeater: true }, role: 'controller',
+    ext_outputs: [1, 2, 3, 4].map((i) => ({ output: 15 + i, label: `Shed · ${i}`, online: true })),
   };
   if (sonoff) {
     Object.assign(info, {
@@ -168,6 +170,7 @@ export function seed(s: Scenario) {
     mqtt_enabled: true, mqtt_uri: 'mqtt://192.168.1.10:1883', mqtt_user: 'irrigation', mqtt_base: 'evapo/a13f2a',
     mqtt_ha_discovery: true, mqtt_pass_set: true, manual_default_min: 10, temp_pin: sonoff ? 2 : 5, temp_offset: 0,
     tokens: [{ id: 0, name: 'Control4', scope: 1 }],
+    role: 'controller', link_enabled: !sonoff, link_host: '', link_code_set: true, rep_enabled: false, rep_ssid: 'Evapo-3F2A-Repeater', rep_pass_set: false,
     irrigation: {
       master: sonoff ? { enabled: false, output: 255, lead: 2, lag: 5 } : { enabled: true, output: 8, lead: 2, lag: 5 },
       skip: { rain_sensor: true, rain_forecast_mm: 5, rain_forecast_prob: 60, rain_past_mm: 0, freeze: true, freeze_c: 2, wind: false, wind_kmh: 30 },
@@ -446,6 +449,13 @@ export async function mockFetch(method: string, path: string, body?: any): Promi
     recompute();
     sync();
     return json(200, settings);
+  }
+  if (p.startsWith('/api/link')) {
+    // simulated master with one paired 4-output extender (ESP32 only)
+    return json(200, {
+      role: 'controller', enabled: !!settings.link_enabled, listening: !!settings.link_enabled, ip: info.network.ip, port: 1884, code: 'K7PX3MQA', slots: 3,
+      extenders: [{ slot: 0, id: '24dcc3a1b2c4', name: 'Shed', outputs: 4, online: true, ip: '192.168.1.57', rssi: -67, fw: '0.1.0', mask: 0, failsafe: false, fault: '', zones: [] }],
+    });
   }
   if (p === '/api/wifi/scan') return json(200, [
     { ssid: 'HomeNet', rssi: -52, secure: true }, { ssid: 'HomeNet-Garden', rssi: -61, secure: true },

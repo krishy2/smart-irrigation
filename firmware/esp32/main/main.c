@@ -229,7 +229,9 @@ void factory_reset(void)
 static void hook_output(void *ctx, uint8_t output, bool on)
 {
     (void)ctx;
-    board_set_output(output, on);
+    if (g_set.role == ROLE_EXTENDER) return;    /* extender outputs follow the master only */
+    if (link_is_remote(output)) link_set_output(output, on);
+    else board_set_output(output, on);
 }
 
 static void hook_event(void *ctx, const irr_event_t *ev)
@@ -317,6 +319,7 @@ cJSON *app_state_json(void)
         cJSON_AddBoolToObject(zj, "on", st.phase == IRR_PHASE_RUN && st.zone == z->id);
         cJSON_AddNumberToObject(zj, "remaining", st.zone == z->id ? st.zone_remaining : 0);
         cJSON_AddNumberToObject(zj, "deficit", g_engine.deficit[z->id - 1]);
+        if (!link_output_online(z->output)) cJSON_AddBoolToObject(zj, "offline", true);   /* extender not connected */
         cJSON_AddItemToArray(zones, zj);
     }
 
@@ -391,7 +394,10 @@ cJSON *app_info_json(void)
     cJSON_AddNumberToObject(j, "zones", g_cfg.n_zones);
     cJSON_AddNumberToObject(j, "api", IRR_API_VERSION);
     cJSON *lim = cJSON_AddObjectToObject(j, "limits");
-    cJSON_AddNumberToObject(lim, "zones", board_info()->n_outputs);
+    int ext_outs = 0;
+    for (int i = 0; i < LINK_SLOTS; i++) ext_outs += g_set.peers[i].outputs;
+    int lz = board_info()->n_outputs + ext_outs;
+    cJSON_AddNumberToObject(lim, "zones", lz < IRR_MAX_ZONES ? lz : IRR_MAX_ZONES);
     cJSON_AddNumberToObject(lim, "programs", IRR_MAX_PROGRAMS);
     cJSON_AddNumberToObject(lim, "steps", IRR_MAX_STEPS);
     cJSON_AddNumberToObject(lim, "starts", IRR_MAX_STARTS);
@@ -400,6 +406,10 @@ cJSON *app_info_json(void)
     cJSON_AddBoolToObject(caps, "ws", true);
     cJSON_AddBoolToObject(caps, "tokens", true);
     cJSON_AddBoolToObject(caps, "history", true);
+    cJSON_AddBoolToObject(caps, "link", true);
+    cJSON_AddBoolToObject(caps, "repeater", true);
+    cJSON_AddStringToObject(j, "role", g_set.role == ROLE_EXTENDER ? "extender" : "controller");
+    if (g_set.role == ROLE_CONTROLLER) cJSON_AddItemToObject(j, "ext_outputs", link_outputs_json());
     cJSON_AddStringToObject(j, "fw", d->version);
     cJSON_AddStringToObject(j, "build", d->date);
     cJSON_AddStringToObject(j, "name", g_set.device_name);
@@ -415,6 +425,8 @@ cJSON *app_info_json(void)
     cJSON_AddNumberToObject(n, "rssi", g_net.rssi);
     cJSON_AddBoolToObject(n, "ap", g_net.ap_active);
     cJSON_AddStringToObject(n, "ap_ssid", g_net.ap_ssid);
+    cJSON_AddBoolToObject(n, "repeater", g_net.rep_active);
+    cJSON_AddNumberToObject(n, "repeater_clients", g_net.rep_clients);
     return j;
 }
 
@@ -463,7 +475,7 @@ static void engine_task(void *arg)
         s.rain_sensor_wet = board_rain_wet() || irr_ext_rain_active(&g_ext_rain, now.mono_s);
         irr_engine_set_sensors(&g_engine, &s);
         bool was_dormant = g_engine.dormant;
-        irr_engine_tick(&g_engine, &now);
+        if (g_set.role != ROLE_EXTENDER) irr_engine_tick(&g_engine, &now);   /* extenders run no schedule */
         if (g_engine.dormant != was_dormant) {
             s_runtime_dirty = true;
             changed_dormancy = true;
@@ -516,6 +528,7 @@ void app_main(void)
         settimeofday(&tv, NULL);
         ESP_LOGI(TAG, "time from RTC");
     }
+    irr_output_valid = link_output_valid;      /* zones may use outputs on zone extenders */
     app_load_all();
     history_init();
 
@@ -524,13 +537,16 @@ void app_main(void)
     irr_engine_set_latitude(&g_engine, g_set.lat);
     load_runtime();
 
-    ESP_LOGI(TAG, "Evapo %s, %u zones, %u programs, provisioned=%d",
-             FW_VERSION, g_cfg.n_zones, g_cfg.n_programs, g_set.provisioned);
+    ESP_LOGI(TAG, "Evapo %s, %s, %u zones, %u programs, provisioned=%d", FW_VERSION,
+             g_set.role == ROLE_EXTENDER ? "zone extender" : "controller", g_cfg.n_zones, g_cfg.n_programs, g_set.provisioned);
 
     net_start();
     http_start();
-    mqtt_start();
-    weather_start();
+    link_start();
+    if (g_set.role != ROLE_EXTENDER) {          /* an extender is only remote outputs of its master */
+        mqtt_start();
+        weather_start();
+    }
     display_start();
     temp_start();
 

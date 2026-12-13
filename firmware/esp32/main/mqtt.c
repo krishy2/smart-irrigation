@@ -222,7 +222,7 @@ static void handle_cmd(const char *sub, const char *data)
     irr_api_ctx_t c = {
         .cfg = &g_cfg, .scratch = &scratch, .engine = &g_engine, .loc = &loc,
         .manual_default_min = &g_set.manual_default_min, .ext_rain = &g_ext_rain,
-        .n_outputs = board_info()->n_outputs, .now = &n,
+        .n_outputs = LINK_STRIDE * (LINK_SLOTS + 1), .now = &n,     /* validity: link_output_valid */
     };
     int f = irr_api_handle(&c, sub, data, &res);
     if (f & IRR_API_SETTINGS) {
@@ -290,7 +290,7 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 void mqtt_start(void)
 {
     app_lock();
-    bool en = g_set.mqtt_enabled && g_set.mqtt_uri[0];
+    bool en = g_set.mqtt_enabled && g_set.mqtt_uri[0] && g_set.role != ROLE_EXTENDER;
     snprintf(s_base, sizeof(s_base), "%s", g_set.mqtt_base);
     static char lwt_topic[64];
     snprintf(lwt_topic, sizeof(lwt_topic), "%s/status", s_base);

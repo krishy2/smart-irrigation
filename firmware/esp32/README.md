@@ -40,9 +40,10 @@ Not yet ported from ZoneFlow: per-zone current sensing, zero-cross supervision, 
 - DS18B20 garden temperature (optional): the web UI offers the GPIOs in `CONFIG_IRR_TEMP_GPIOS` (menuconfig, per board; empty by default on every board because no board's free pins are confirmed yet, which hides the setting). Same behaviour and JSON as the Sonoff firmware: feeds the freeze rule, `sensors.temp` in state/MQTT, HA sensor.
 - Button: hold 10 s = AP mode, hold 30 s = factory reset.
 - Safety: every valve has a max runtime; the ZoneFlow keep-alive drops all outputs if the firmware stops ticking for 3 s.
+- Master / zone extenders: one unit runs the schedule, up to 3 others add their outputs as zones (MQTT link on port 1884, fail-safe off after 10 s without a command). Wi-Fi repeater option (NAT, off by default). See [docs/LINK.md](../../docs/LINK.md).
 - OTA via web UI, with rollback if the new image does not confirm within 60 s.
 - API: see [docs/HTTP_API.md](../../docs/HTTP_API.md) and [docs/MQTT.md](../../docs/MQTT.md).
 
 ## Not available in this build
 
-mDNS and the embedded MQTT broker need components from the Espressif registry; they are deferred.
+mDNS and a general embedded MQTT broker (for Home Assistant/Control4 without a site broker) need components from the Espressif registry; they are deferred. The small broker in `link_broker.c` serves zone extenders only.
