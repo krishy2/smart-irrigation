@@ -12,6 +12,8 @@
 #include "freertos/semphr.h"
 #include "irr/api.h"
 #include "irr/engine.h"
+#include "irr/forecast.h"
+#include "irr/usage.h"
 #include "link.h"
 
 #define FW_VERSION "0.1.0"
@@ -53,6 +55,7 @@ typedef struct {
     uint16_t manual_default_min;
     int8_t temp_pin;            /* DS18B20 GPIO, -1 = none */
     float temp_offset;          /* calibration, C */
+    int8_t flow_pin;            /* flow meter pulse input GPIO, -1 = none */
 
     /* master / zone extender link (link.h) */
     uint8_t role;               /* link_role_t */
@@ -79,6 +82,7 @@ typedef struct {
     float tmax_mean7, et0_mean7;
     uint8_t rain_prob[3];
     char tz_name[48];
+    irr_forecast_t fc;          /* Open-Meteo cache: last known plan (the 3-day view is rebuilt from it daily) */
 } weather_info_t;
 
 typedef struct {
@@ -101,6 +105,7 @@ extern weather_info_t g_weather;
 extern net_status_t g_net;
 extern irr_ext_rain_t g_ext_rain;   /* rain sensor over MQTT */
 extern uint32_t g_config_rev;       /* bumped on every config/settings save */
+extern irr_usage_t g_usage;
 
 void app_lock(void);
 void app_unlock(void);
@@ -114,6 +119,13 @@ void app_save_config(void);
 void app_save_settings(void);
 void app_save_runtime(void);    /* mode, rain delay, water balance */
 void app_load_all(void);
+
+void app_save_usage(void);
+cJSON *app_usage_json(void);
+bool app_flow_metered(void);    /* flow meter enabled and its input set */
+/* Bulk data (usage, forecast) in the large "storage" NVS partition (falls back to "nvs"). */
+void app_store_put(const char *key, cJSON *j);   /* takes ownership */
+cJSON *app_store_get(const char *key);
 
 /* Signal that state changed: wakes WebSocket and MQTT publishers. */
 void app_notify(void);
@@ -170,6 +182,13 @@ void mqtt_publish_config(void);     /* if changed since last call (or forced) */
 void mqtt_config_dirty(void);
 void weather_start(void);
 void weather_refresh_now(void);
+void weather_apply(const irr_now_t *now);   /* engine weather for today from the cache (lock held, each second) */
+void weather_plan(irr_plan_src_t *p, const irr_now_t *now);
+
+/* flow.c: flow meter pulse input */
+bool board_flow_pin_ok(int pin);
+cJSON *board_flow_pins_json(void);
+uint32_t flow_take(void);       /* pulses since the last call; follows g_set.flow_pin */
 void display_start(void);
 
 /* temp.c: DS18B20 garden temperature on a GPIO from CONFIG_IRR_TEMP_GPIOS */

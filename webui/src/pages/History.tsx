@@ -1,10 +1,72 @@
 import { useEffect, useState } from 'preact/hooks';
 import { api, useStore } from '../api';
+import { Seg } from '../components';
 import { locale, t } from '../i18n';
-import type { HistoryEntry } from '../types';
-import { SKIP_TEXT, dur } from '../util';
+import type { HistoryEntry, Usage, UsageRec } from '../types';
+import { ALERT_TEXT, MONTHS, SKIP_TEXT, dur, litres } from '../util';
+
+function UsageView() {
+  const [u, setU] = useState<Usage | null>(null);
+  const [period, setPeriod] = useState<'7' | '30' | '12m'>('7');
+  useEffect(() => {
+    api<Usage>('GET', '/api/usage').then(setU).catch(() => setU({ metered: false, days: [], months: [], zones: [] }));
+  }, []);
+  if (!u) return null;
+  const recs: UsageRec[] = period === '12m' ? u.months.slice(0, 12) : u.days.slice(0, +period);
+  const rows = u.zones.map((z) => {
+    let s = 0, l = 0;
+    for (const r of recs) { s += r.s[z.id - 1] ?? 0; l += r.l[z.id - 1] ?? 0; }
+    return { ...z, s, l };
+  });
+  const other = recs.reduce((a, r) => a + r.other, 0);
+  const totalL = rows.reduce((a, r) => a + r.l, 0);
+  const totalS = rows.reduce((a, r) => a + r.s, 0);
+  const anyL = totalL > 0;
+  const max = Math.max(1, ...rows.map((r) => (anyL ? r.l : r.s)));
+  const metered = recs.some((r) => r.metered);
+  return (
+    <div class="stack">
+      <Seg value={period} options={[['7', t('7 days')], ['30', t('30 days')], ['12m', t('12 months')]]} onChange={(v) => setPeriod(v as any)} />
+      <div class="stats">
+        <div class="stat"><div class="v">{anyL ? litres(totalL + other) : '–'}</div><div class="k">{metered ? t('Water, measured') : t('Water, estimated')}</div></div>
+        <div class="stat"><div class="v">{dur(totalS)}</div><div class="k">{t('Run time')}</div></div>
+        {metered && <div class="stat"><div class="v">{litres(other)}</div><div class="k">{t('Outside watering')}</div></div>}
+      </div>
+      <div class="card ubars">
+        {rows.map((r) => (
+          <div class="ubar">
+            <span>{r.name}</span>
+            <span class="track"><i style={`width:${((anyL ? r.l : r.s) / max) * 100}%`} /></span>
+            <small>{anyL ? `${litres(r.l)} · ${dur(r.s)}` : dur(r.s)}</small>
+          </div>
+        ))}
+        {period === '12m' && u.months.length > 0 && (
+          <small>{u.months.slice(0, 12).map((m) => `${MONTHS[+m.month!.slice(5) - 1]} ${litres(m.l.reduce((a, x) => a + x, 0) + m.other)}`).join(' · ')}</small>
+        )}
+      </div>
+      <small class="muted">
+        {u.metered
+          ? t('Measured by the flow meter. "Outside watering" is water that flowed while no zone was on.')
+          : t("Estimated from run time × each zone's normal flow (Zones). Fit a flow meter for measured values.")}
+      </small>
+    </div>
+  );
+}
 
 export function History() {
+  const [tab, setTab] = useState<'events' | 'usage'>('events');
+  return (
+    <div class="stack">
+      <div class="page-head">
+        <h1>{t('History')}</h1>
+        <Seg value={tab} options={[['events', t('Events')], ['usage', t('Water usage')]]} onChange={(v) => setTab(v as any)} />
+      </div>
+      {tab === 'events' ? <Events /> : <UsageView />}
+    </div>
+  );
+}
+
+function Events() {
   const { zones, programs } = useStore();
   const [items, setItems] = useState<HistoryEntry[] | null>(null);
   useEffect(() => {
@@ -20,7 +82,6 @@ export function History() {
 
   return (
     <div class="stack">
-      <div class="page-head"><h1>{t('History')}</h1></div>
       <div class="stats">
         <div class="stat"><div class="v">{dur(runTime)}</div><div class="k">{t('Watering, 7 days')}</div></div>
         <div class="stat"><div class="v">{week.length}</div><div class="k">{t('Zone runs')}</div></div>
@@ -34,6 +95,7 @@ export function History() {
           if (e.type === 'program_end') { icon = '✓'; title = t('{0} finished', pn(e.program)); }
           if (e.type === 'skip') { icon = '⤼'; title = t('{0} skipped', pn(e.program)); sub = SKIP_TEXT[e.reason ?? ''] ?? e.reason ?? ''; }
           if (e.type === 'safety_stop') { icon = '⚠'; title = t('{0} stopped by safety limit', zn(e.zone)); }
+          if (e.type === 'alert') { icon = '🚨'; title = ALERT_TEXT[e.reason ?? ''] ?? e.reason ?? ''; sub = `${e.zone ? `${zn(e.zone)} · ` : ''}${t('{0} l/min', e.lpm ?? 0)}`; }
           return (
             <div class="item">
               <span style="width:24px;text-align:center">{icon}</span>

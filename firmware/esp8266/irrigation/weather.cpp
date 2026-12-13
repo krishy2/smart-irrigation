@@ -1,67 +1,98 @@
 /*
  * Open-Meteo forecast over plain HTTP (no TLS on this variant): ET0 (FAO-56), rain,
- * temperature, wind, sunrise/sunset, and the 7-day means for the winter shutdown.
- * Fetched every 3 h, retried after 5 min on failure. Open-Meteo is model data only
- * (no radar / observed rain).
+ * temperature, wind, sunrise/sunset, 7 past + 7 forecast days (core/forecast.h).
+ * Fetched every 3 h, retried after 5 min on failure. The response is kept in /wx.json, so
+ * without internet (or after a reboot without internet) the controller keeps adjusting from
+ * the last forecast for up to a week ("last known plan"). Open-Meteo is model data only.
  */
 #include <ESP8266HTTPClient.h>
 #include <ESP8266WiFi.h>
+#include <LittleFS.h>
 
 #include "app.h"
 
 #define REFRESH_MS (3UL * 3600 * 1000)
 #define RETRY_MS   (5UL * 60 * 1000)
-#define MAX_RESP   6144
-
-/* past_days=7, forecast_days=2: index 6 = yesterday, 7 = today, 8 = tomorrow. */
-#define W_DAYS 9
-#define W_YEST 6
+#define LIVE_S     (12UL * 3600)    /* older than this = "last known plan" */
+#define MAX_RESP   8192
 
 static uint32_t s_next = 15000;     /* first fetch 15 s after boot (Wi-Fi + SNTP) */
 static bool s_now;
+static int32_t s_applied = INT32_MIN;
 
 void weather_refresh_now() { s_now = true; }
 
-static bool arr3(const cJSON *daily, const char *key, float out[3], float *mean7)
+/* 3-day view + engine input for today. */
+void weather_apply(const irr_now_t *now)
 {
-    const cJSON *a = cJSON_GetObjectItem(daily, key);
-    if (!cJSON_IsArray(a) || cJSON_GetArraySize(a) < W_DAYS) return false;
-    for (int i = 0; i < 3; i++) {
-        const cJSON *x = cJSON_GetArrayItem(a, W_YEST + i);
-        out[i] = cJSON_IsNumber(x) ? (float)x->valuedouble : 0;
-    }
-    if (mean7) {
-        float sum = 0;
-        int n = 0;
-        for (int i = W_YEST - 5; i <= W_YEST + 1; i++) {
-            const cJSON *x = cJSON_GetArrayItem(a, i);
-            if (cJSON_IsNumber(x)) { sum += (float)x->valuedouble; n++; }
+    int32_t key = now->day * 2 + (g_set.loc.weather_enabled ? 1 : 0);
+    if (!now->valid || key == s_applied) return;
+    s_applied = key;
+    weather_info_t &w = g_weather;
+    irr_weather_t ew;
+    if (irr_forecast_weather(&w.fc, now->day, &ew) && g_set.loc.weather_enabled) {
+        int i = (int)(now->day - w.fc.day0);
+        w.today = now->day;
+        for (int k = 0; k < 3; k++) {
+            int x = i - 1 + k < w.fc.n ? i - 1 + k : i;
+            w.et0[k] = w.fc.et0[x];
+            w.rain[k] = w.fc.rain[x];
+            w.tmin[k] = w.fc.tmin[x];
+            w.tmax[k] = w.fc.tmax[x];
+            w.wind[k] = w.fc.wind[x];
+            w.rain_prob[k] = w.fc.prob[x];
         }
-        if (n < 5) return false;
-        *mean7 = sum / n;
+        w.valid = true;
+    } else {
+        w.valid = false;        /* no forecast for today: programmed run times */
+        ew.valid = false;
     }
-    return true;
+    irr_engine_set_weather(&g_engine, &ew, now->day);
+    app_notify();
 }
 
-static int16_t iso_minute(const cJSON *daily, const char *key, int idx)
+void weather_plan(irr_plan_src_t *p, const irr_now_t *now)
 {
-    const cJSON *x = cJSON_GetArrayItem(cJSON_GetObjectItem(daily, key), idx);
-    unsigned h, m;
-    if (cJSON_IsString(x) && strlen(x->valuestring) >= 16 && sscanf(x->valuestring + 11, "%u:%u", &h, &m) == 2) {
-        return (int16_t)(h * 60 + m);
+    p->weather_enabled = g_set.loc.weather_enabled;
+    p->fetched = (uint32_t)g_weather.fetched;
+    p->live = g_weather.fetched && (uint32_t)(app_utc() - g_weather.fetched) < LIVE_S;
+    p->days_left = now->valid ? irr_forecast_days_left(&g_weather.fc, now->day) : -1;
+}
+
+void weather_start()
+{
+    File f = LittleFS.open("/wx.json", "r");
+    if (!f) return;
+    String s = f.readString();
+    f.close();
+    cJSON *j = cJSON_Parse(s.c_str());
+    if (j && irr_forecast_from_json(cJSON_GetObjectItem(j, "fc"), &g_weather.fc)) {
+        const cJSON *t = cJSON_GetObjectItem(j, "fetched");
+        g_weather.fetched = cJSON_IsNumber(t) ? (time_t)t->valuedouble : 0;
     }
-    return 0;
+    cJSON_Delete(j);
+}
+
+static void save()
+{
+    cJSON *j = cJSON_CreateObject();
+    cJSON_AddNumberToObject(j, "fetched", (double)g_weather.fetched);
+    cJSON_AddItemToObject(j, "fc", irr_forecast_to_json(&g_weather.fc));
+    char *txt = cJSON_PrintUnformatted(j);
+    cJSON_Delete(j);
+    if (!txt) return;
+    File f = LittleFS.open("/wx.json", "w");
+    if (f) {
+        f.write((const uint8_t *)txt, strlen(txt));
+        f.close();
+    }
+    cJSON_free(txt);
 }
 
 static bool fetch()
 {
     char url[360];
-    snprintf(url, sizeof(url),
-             "http://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f"
-             "&daily=et0_fao_evapotranspiration,precipitation_sum,precipitation_probability_max,"
-             "temperature_2m_min,temperature_2m_max,wind_speed_10m_max,sunrise,sunset"
-             "&timezone=auto&past_days=7&forecast_days=2",
-             g_set.loc.lat, g_set.loc.lon);
+    irr_forecast_url(url, sizeof(url), "http", g_set.loc.lat, g_set.loc.lon);
     WiFiClient client;
     HTTPClient http;
     http.setTimeout(8000);
@@ -79,26 +110,13 @@ static bool fetch()
         Serial.printf("weather: %s\n", g_weather.error);
         return false;
     }
-
-    const cJSON *daily = cJSON_GetObjectItem(j, "daily");
-    weather_info_t w = {};
-    float prob[3] = { 0 }, tmp3[3], tmax7 = 0, et07 = 0;
-    bool ok = daily && arr3(daily, "et0_fao_evapotranspiration", w.et0, nullptr) &&
-              arr3(daily, "precipitation_sum", w.rain, nullptr) && arr3(daily, "temperature_2m_min", w.tmin, nullptr) &&
-              arr3(daily, "temperature_2m_max", w.tmax, nullptr) && arr3(daily, "wind_speed_10m_max", w.wind, nullptr);
-    arr3(daily, "precipitation_probability_max", prob, nullptr);
-    bool week = ok && arr3(daily, "temperature_2m_max", tmp3, &tmax7) && arr3(daily, "et0_fao_evapotranspiration", tmp3, &et07);
-    const cJSON *t1 = cJSON_GetArrayItem(cJSON_GetObjectItem(daily, "time"), W_YEST + 1);
-    unsigned y, m, d;
-    if (!ok || !cJSON_IsString(t1) || sscanf(t1->valuestring, "%u-%u-%u", &y, &m, &d) != 3) {
-        snprintf(g_weather.error, sizeof(g_weather.error), "unexpected response");
+    irr_forecast_t fc;
+    const char *err = irr_forecast_parse(j, &fc);
+    if (err) {
+        snprintf(g_weather.error, sizeof(g_weather.error), "%s", err);
         cJSON_Delete(j);
         return false;
     }
-    for (int i = 0; i < 3; i++) w.rain_prob[i] = (uint8_t)prob[i];
-    w.today = irr_days_from_civil((int)y, m, d);
-    w.valid = true;
-    w.fetched = app_utc();
     const cJSON *tz = cJSON_GetObjectItem(j, "timezone");
     const cJSON *off = cJSON_GetObjectItem(j, "utc_offset_seconds");
     if (g_set.loc.tz_auto && cJSON_IsNumber(off) &&
@@ -107,28 +125,17 @@ static bool fetch()
         if (cJSON_IsString(tz)) snprintf(g_set.loc.tz_name, sizeof(g_set.loc.tz_name), "%s", tz->valuestring);
         app_save_settings();
     }
-    g_weather = w;
-
-    irr_weather_t ew = {};
-    ew.valid = true;
-    ew.et0_today = w.et0[1];
-    ew.et0_yesterday = w.et0[0];
-    ew.rain_yesterday = w.rain[0];
-    ew.rain_next24 = w.rain[1];
-    ew.rain_prob = w.rain_prob[1];
-    ew.tmin_today = w.tmin[1];
-    ew.tmax_today = w.tmax[1];
-    ew.wind_max_kmh = w.wind[1];
-    ew.sunrise_min = iso_minute(daily, "sunrise", W_YEST + 1);
-    ew.sunset_min = iso_minute(daily, "sunset", W_YEST + 1);
-    ew.has_week = week;
-    ew.tmax_mean7 = tmax7;
-    ew.et0_mean7 = et07;
-    irr_engine_set_weather(&g_engine, &ew, w.today);
     cJSON_Delete(j);
-    Serial.printf("weather: ET0 %.1f mm, rain %.1f mm (%u%%), 7d Tmax %.1f C\n", ew.et0_today, ew.rain_next24,
-                  ew.rain_prob, tmax7);
-    app_notify();
+    g_weather.fc = fc;
+    g_weather.fetched = app_utc();
+    g_weather.error[0] = 0;
+    save();
+    s_applied = INT32_MIN;          /* rebuild today's input */
+    irr_now_t now;
+    app_now(&now);
+    weather_apply(&now);
+    Serial.printf("weather: ET0 %.1f mm, rain %.1f mm (%u%%)\n", g_engine.weather.et0_today,
+                  g_engine.weather.rain_next24, g_engine.weather.rain_prob);
     return true;
 }
 

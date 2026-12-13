@@ -36,13 +36,7 @@ static void pub_json(const char *sub, cJSON *j, bool retain)
 void mqtt_publish_event(const irr_event_t *ev)
 {
     if (!s_connected) return;
-    cJSON *e = cJSON_CreateObject();
-    cJSON_AddStringToObject(e, "type", irr_event_name(ev->type));
-    cJSON_AddNumberToObject(e, "zone", ev->zone);
-    cJSON_AddNumberToObject(e, "program", ev->program);
-    cJSON_AddStringToObject(e, "source", irr_source_name(ev->source));
-    if (ev->type == IRR_EV_SKIP) cJSON_AddStringToObject(e, "reason", irr_skip_name(ev->skip));
-    cJSON_AddNumberToObject(e, "seconds", ev->seconds);
+    cJSON *e = irr_json_event(ev);
     cJSON_AddNumberToObject(e, "ts", (double)app_utc());
     pub_json("event", e, false);
 }

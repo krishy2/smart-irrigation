@@ -49,7 +49,39 @@ typedef enum {
     IRR_EV_PROGRAM_END,
     IRR_EV_SKIP,
     IRR_EV_SAFETY_STOP,
+    IRR_EV_ALERT,       /* flow meter alert (irr_event_t.alert) */
 } irr_event_type_t;
+
+typedef enum {
+    IRR_ALERT_NONE = 0,
+    IRR_ALERT_NO_FLOW,      /* zone running, (almost) nothing flows: valve not opening, supply off */
+    IRR_ALERT_LEAK,         /* water flows with all valves closed */
+    IRR_ALERT_HIGH_FLOW,    /* zone flow far above expected: broken pipe / head. Everything stopped. */
+} irr_alert_t;
+
+#define IRR_FLOW_WIN 60     /* seconds in the flow rate window */
+
+/* Flow meter state (inside the engine; fed by irr_flow_tick). */
+typedef struct {
+    uint16_t win[IRR_FLOW_WIN];     /* pulses per second, ring */
+    uint8_t wpos;
+    uint8_t wfill;
+    float rate_lpm;                 /* current flow, l/min */
+    double total_l;                 /* meter reading since boot, litres */
+    irr_alert_t alert;              /* latched alert (cleared by the user) */
+    uint8_t alert_zone;
+    float alert_lpm;
+    bool lockout;                   /* high-flow alert: scheduled runs are skipped until cleared */
+    irr_alert_t cond;               /* condition being timed */
+    uint32_t cond_since;
+    uint32_t calm_since;            /* mono time since which no zone runs */
+    uint8_t run_zone;               /* zone being measured */
+    uint32_t run_since;
+    uint32_t run_pulses;            /* pulses after the settle time */
+    uint32_t run_secs;
+    bool run_alerted;
+    float learned[IRR_MAX_ZONES];   /* learned zone flow, l/min, indexed by zone id-1 */
+} irr_flow_t;
 
 typedef struct {
     irr_event_type_t type;
@@ -59,6 +91,8 @@ typedef struct {
     irr_skip_t skip;
     uint32_t seconds;       /* ZONE_STOP: actual seconds run; PROGRAM_START: planned total */
     uint16_t factor_pct;    /* PROGRAM_START: weather factor */
+    irr_alert_t alert;      /* ALERT */
+    float lpm;              /* ALERT: measured flow, l/min */
 } irr_event_t;
 
 typedef struct {
@@ -116,6 +150,8 @@ typedef struct {
     uint8_t resume_count;
     int32_t dormancy_day;           /* last day the climate rule was evaluated */
     bool southern;                  /* southern hemisphere: shift date window by 6 months */
+
+    irr_flow_t flow;
 } irr_engine_t;
 
 typedef struct {
@@ -164,6 +200,20 @@ void irr_engine_status(const irr_engine_t *e, const irr_now_t *now, irr_status_t
 /* Next scheduled start within 14 days (ignores weather). Returns false if none. */
 bool irr_engine_next_run(const irr_engine_t *e, const irr_now_t *now, int32_t *day,
                          uint16_t *minute, uint8_t *program);
+
+/* ---- Flow meter (cfg->flow) ----
+ * Call once per second (after irr_engine_tick) with the pulses counted since the last call.
+ * Measures the flow, learns each zone's normal flow, raises alerts (IRR_EV_ALERT):
+ *  - leak: flow >= leak_lpm with no zone running (after settle_s), for alert_s;
+ *  - high flow: zone flow > expected * high_pct %, for alert_s -> stops everything (master
+ *    valve closes) and skips scheduled runs until cleared;
+ *  - no / low flow: zone flow < expected * low_pct % (or nothing at all), for alert_s.
+ * Expected flow = zone flow_expected, or the learned value when that is 0.
+ * *zone / *litres: water measured this second and the zone it belongs to (0 = no zone running). */
+void irr_flow_tick(irr_engine_t *e, uint32_t pulses, const irr_now_t *now, uint8_t *zone, float *litres);
+void irr_flow_clear(irr_engine_t *e);
+float irr_flow_expected(const irr_engine_t *e, const irr_zone_t *z);
+const char *irr_alert_name(irr_alert_t a);
 
 /* ---- Pure planning helpers (also used for UI preview) ---- */
 

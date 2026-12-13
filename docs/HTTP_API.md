@@ -19,6 +19,9 @@ Base: `http://<device>/api`. JSON. Used by the device web UI (also when shown in
 | POST | `/api/stop` | Stop all |
 | POST | `/api/mode` | `{mode}` |
 | POST | `/api/rain-delay` | `{days}` |
+| POST | `/api/budget` | `{pct}` water budget 10..200 % (control scope, for the Home slider) |
+| POST | `/api/alerts/clear` | Clear the flow alert (and the high-flow lockout) |
+| GET | `/api/usage` | Water usage per zone: `days` (last 31) and `months` (last 13), newest first. Each record: `date`/`month`, `s` (seconds per zone, index = zone id − 1), `l` (litres per zone), `other` (litres with no zone on), `metered`. Plus `metered` (flow meter active now) and `zones` (`id`, `name`, `lpm` = normal flow used for estimates). Without a flow meter, litres = run time × normal flow. |
 | GET/PUT | `/api/zones`, `/api/zones/{n}` | Zone config |
 | GET/POST | `/api/programs` | List, create |
 | GET/PUT/DELETE | `/api/programs/{n}` | Program config |
@@ -33,6 +36,8 @@ Base: `http://<device>/api`. JSON. Used by the device web UI (also when shown in
 | GET | `/api/link` | ESP32, admin: master/extender status, pairing code, paired extenders ([LINK.md](LINK.md)) |
 | POST | `/api/link/code` | Master: new pairing code |
 | PUT/DELETE | `/api/link/{slot}` | Master: rename (`{name}`) / remove an extender and its zones |
+
+`GET /api/state` also carries `budget_pct`, `flow` (`null` without a meter; else `lpm`, `total_l` since boot, `learned` l/min per zone), `alert` (`null` or `{type: no_flow|leak|high_flow, zone, lpm, lockout}`) and `plan` (`source`: `live` = forecast younger than 12 h, `last_known` = offline, adjusting from the stored forecast, `programmed` = no forecast for today, run times as programmed; `fetched` UTC; `days_left` forecast days after today). `/api/info` lists `flow_pins`; settings key `flow_pin` (−1 = none).
 
 ESP32 settings keys for the link and repeater (`PUT /api/settings`): `role` (`controller`/`extender`, restarts), `link_enabled`, `link_host`, `link_code`, `rep_enabled`, `rep_ssid`, `rep_pass`.
 

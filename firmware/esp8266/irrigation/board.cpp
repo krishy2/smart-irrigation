@@ -43,6 +43,20 @@ cJSON *board_temp_pins_json()
     return a;
 }
 
+/* The serial pins double as sensor inputs: log off when GPIO1 (TX) is used, input off for GPIO3 (RX). */
+void board_serial_apply()
+{
+    static int8_t mode = -1;    /* 0 = full, 1 = TX only, 2 = off */
+    bool tx = g_set.temp_pin == 1 || g_set.flow_pin == 1;
+    bool rx = g_set.temp_pin == 3 || g_set.flow_pin == 3;
+    int8_t want = tx ? 2 : rx ? 1 : 0;
+    if (want == mode) return;
+    mode = want;
+    Serial.end();
+    if (want == 0) Serial.begin(115200);
+    if (want == 1) Serial.begin(115200, SERIAL_8N1, SERIAL_TX_ONLY);
+}
+
 static bool s_on[N_OUTPUTS];
 static uint32_t s_on_since[N_OUTPUTS];     /* millis() */
 

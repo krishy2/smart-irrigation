@@ -59,6 +59,7 @@ void settings_defaults(app_settings_t *s)
     snprintf(s->mqtt_base, sizeof(s->mqtt_base), "evapo/%s", g_device_id);
     s->manual_default_min = 10;
     s->temp_pin = -1;
+    s->flow_pin = -1;
 }
 
 #define S(k, f) cJSON_AddStringToObject(j, k, s->f)
@@ -86,6 +87,7 @@ cJSON *settings_to_json(const app_settings_t *s, bool secrets)
     N("manual_default_min", manual_default_min);
     N("temp_pin", temp_pin);
     N("temp_offset", temp_offset);
+    N("flow_pin", flow_pin);
     cJSON *t = cJSON_AddArrayToObject(j, "tokens");
     for (int i = 0; i < MAX_TOKENS; i++) {
         if (!s->tokens[i].name[0]) continue;
@@ -135,6 +137,9 @@ void settings_from_json(const cJSON *j, app_settings_t *s)
     if (cJSON_IsNumber(m) && m->valuedouble >= 1 && m->valuedouble <= 240) s->manual_default_min = (uint16_t)m->valuedouble;
     const cJSON *tp = cJSON_GetObjectItemCaseSensitive(j, "temp_pin");
     if (cJSON_IsNumber(tp)) s->temp_pin = board_temp_pin_ok(tp->valueint) ? (int8_t)tp->valueint : -1;
+    const cJSON *fp = cJSON_GetObjectItemCaseSensitive(j, "flow_pin");
+    if (cJSON_IsNumber(fp)) s->flow_pin = board_temp_pin_ok(fp->valueint) ? (int8_t)fp->valueint : -1;
+    if (s->flow_pin >= 0 && s->flow_pin == s->temp_pin) s->flow_pin = -1;     /* one use per pin */
     const cJSON *to = cJSON_GetObjectItemCaseSensitive(j, "temp_offset");
     if (cJSON_IsNumber(to) && to->valuedouble >= -10 && to->valuedouble <= 10) s->temp_offset = (float)to->valuedouble;
     const cJSON *t = cJSON_GetObjectItemCaseSensitive(j, "tokens");

@@ -29,6 +29,50 @@ void irr_zone_defaults(irr_zone_t *z, irr_zone_type_t type)
         z->kc = 0.7f; z->precip_rate = 20; z->efficiency = 0.75f; z->taw = 30;
         z->max_cycle_s = 0; z->min_soak_s = 0; break;
     }
+    if (z->profile) {
+        irr_zone_apply_profile(z);
+    }
+}
+
+/*
+ * Plant and soil profile.
+ * - Root-zone water (taw) = available water of the soil (mm per m of soil) x root depth of the plant type.
+ * - Cycle and soak: when the emitters apply water faster than the soil takes it in (intake rate,
+ *   lower on slopes), a cycle may only last until ~3 mm stands on the surface, then the water
+ *   needs (precip / intake - 1) x cycle time to soak in before the next cycle.
+ * Values are typical textbook figures (FAO-56, irrigation association intake rates), rounded.
+ */
+static const float ROOT_M[] = { 0.15f, 0.45f, 0.75f, 0.30f, 0.30f, 0.30f };     /* by irr_zone_type_t */
+static const float AWC_MM_PER_M[] = { 70, 120, 170, 180, 170 };                 /* by irr_soil_t */
+static const float INTAKE_MM_H[] = { 30, 20, 12, 8, 5 };                        /* by irr_soil_t, flat */
+static const float SLOPE_F[] = { 1.0f, 0.8f, 0.6f, 0.4f };                      /* by irr_slope_t */
+#define SURFACE_MM 3.0f
+
+void irr_zone_apply_profile(irr_zone_t *z)
+{
+    unsigned t = (unsigned)z->type < 6 ? (unsigned)z->type : 5;
+    unsigned s = (unsigned)z->soil < 5 ? (unsigned)z->soil : IRR_SOIL_LOAM;
+    unsigned sl = (unsigned)z->slope < 4 ? (unsigned)z->slope : 0;
+    static const float KC[] = { 0.8f, 0.5f, 0.6f, 0.5f, 0.9f, 0.7f };
+    z->kc = KC[t];
+    z->mad = t == IRR_ZONE_VEGETABLES || s == IRR_SOIL_SAND ? 0.4f : 0.5f;
+    z->taw = (float)(int)(AWC_MM_PER_M[s] * ROOT_M[t] + 0.5f);
+    float ir = INTAKE_MM_H[s] * SLOPE_F[sl];
+    float pr = z->precip_rate;
+    if (pr <= ir) {
+        z->max_cycle_s = 0;
+        z->min_soak_s = 0;
+        return;
+    }
+    float cycle = 3600.0f * SURFACE_MM / (pr - ir);
+    if (cycle < 180) cycle = 180;
+    if (cycle > 3600) cycle = 3600;
+    uint32_t c = (uint32_t)cycle / 60 * 60;
+    float soak = (float)c * (pr / ir - 1.0f);
+    if (soak < 600) soak = 600;
+    if (soak > 7200) soak = 7200;
+    z->max_cycle_s = (uint16_t)c;
+    z->min_soak_s = (uint16_t)(((uint32_t)soak + 59) / 60 * 60);
 }
 
 void irr_program_defaults(irr_program_t *p, uint8_t id)
@@ -65,6 +109,9 @@ void irr_config_defaults(irr_config_t *cfg, uint8_t n_zones)
         snprintf(z->name, sizeof(z->name), "Zone %u", i + 1);
         z->output = i;
         z->use_master = true;
+        z->soil = IRR_SOIL_LOAM;
+        z->slope = IRR_SLOPE_FLAT;
+        z->profile = true;
         irr_zone_defaults(z, IRR_ZONE_LAWN);
     }
     cfg->master.enabled = false;
@@ -86,6 +133,14 @@ void irr_config_defaults(irr_config_t *cfg, uint8_t n_zones)
     cfg->dormancy.resume_days = 3;
     cfg->dormancy.from = 1101;
     cfg->dormancy.to = 228;
+    cfg->flow.enabled = false;
+    cfg->flow.pulses_per_l = 450;
+    cfg->flow.leak_lpm = 0.5f;
+    cfg->flow.high_pct = 150;
+    cfg->flow.low_pct = 30;
+    cfg->flow.settle_s = 60;
+    cfg->flow.alert_s = 30;
+    cfg->budget_pct = 100;
     cfg->max_zone_runtime_s = 120 * 60;
     cfg->et0_reference = 6.0f;
     cfg->max_adjust_pct = 200;
@@ -148,6 +203,14 @@ const char *irr_config_validate(const irr_config_t *cfg, uint8_t n_outputs)
         if (z->kc < 0 || z->kc > 2 || z->taw <= 0 || z->mad <= 0 || z->mad > 1) {
             return "invalid zone water balance parameters";
         }
+    }
+    if (cfg->budget_pct < 10 || cfg->budget_pct > 200) {
+        return "water budget out of range (10..200 %)";
+    }
+    if (cfg->flow.enabled && (cfg->flow.pulses_per_l < 0.001f || cfg->flow.pulses_per_l > 10000 ||
+                              cfg->flow.leak_lpm < 0 || cfg->flow.settle_s > 600 || cfg->flow.alert_s < 5 ||
+                              cfg->flow.alert_s > 3600)) {
+        return "flow meter parameters out of range";
     }
     if (cfg->dormancy.mode == IRR_DORMANT_DATES && (cfg->dormancy.from == 0 || cfg->dormancy.to == 0)) {
         return "dormancy dates missing";

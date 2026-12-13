@@ -1,5 +1,7 @@
 export type ZoneType = 'lawn' | 'shrubs' | 'trees' | 'drip' | 'vegetables' | 'custom';
 export type AdjustMode = 'off' | 'percent' | 'water_balance';
+export type Soil = 'sand' | 'sandy_loam' | 'loam' | 'clay_loam' | 'clay';
+export type Slope = 'flat' | 'gentle' | 'moderate' | 'steep';
 
 export interface Zone {
   id: number;
@@ -8,6 +10,10 @@ export interface Zone {
   output: number;
   use_master: boolean;
   type: ZoneType;
+  soil: Soil;
+  slope: Slope;
+  /* true: kc, taw, mad, max_cycle, min_soak follow type + soil + slope */
+  profile: boolean;
   kc: number;
   precip_rate: number;
   efficiency: number;
@@ -66,6 +72,28 @@ export interface State {
   season?: { dormant: boolean; tmax7?: number; et07?: number };
   time_valid: boolean;
   local_time?: string;
+  budget_pct?: number;
+  /* null = no flow meter */
+  flow?: { lpm: number; total_l: number; learned: number[] } | null;
+  alert?: { type: 'no_flow' | 'leak' | 'high_flow'; zone: number; lpm: number; lockout: boolean } | null;
+  /* live = fresh forecast, last_known = offline, using the stored forecast, programmed = no forecast */
+  plan?: { source: 'live' | 'last_known' | 'programmed'; fetched: number; days_left: number };
+}
+
+export interface UsageRec {
+  date?: string;
+  month?: string;
+  s: number[];
+  l: number[];
+  other: number;
+  metered: boolean;
+}
+
+export interface Usage {
+  metered: boolean;
+  days: UsageRec[];
+  months: UsageRec[];
+  zones: { id: number; name: string; lpm: number }[];
 }
 
 export interface WeatherDay {
@@ -101,11 +129,13 @@ export interface Info {
   rain_input: boolean;
   /* GPIOs that may carry a DS18B20; note 'rx' / 'tx' = serial pin (absent or empty = not supported) */
   temp_pins?: { gpio: number; note?: 'rx' | 'tx' }[];
+  /* GPIOs usable for a flow meter */
+  flow_pins?: { gpio: number; note?: 'rx' | 'tx' }[];
   uptime: number;
   free_heap: number;
   network: { connected: boolean; ssid: string; ip: string; hostname?: string; rssi: number; ap: boolean; ap_ssid: string; repeater?: boolean; repeater_clients?: number };
   /* absent = ESP32 defaults (all true); link/repeater absent = not supported (Sonoff) */
-  caps?: { ws?: boolean; tokens?: boolean; history?: boolean; ota_two_step?: boolean; link?: boolean; repeater?: boolean };
+  caps?: { ws?: boolean; flow?: boolean; tokens?: boolean; history?: boolean; ota_two_step?: boolean; link?: boolean; repeater?: boolean };
   /* master / zone extender (docs/LINK.md); absent = controller */
   role?: 'controller' | 'extender';
   /* controller: outputs on paired zone extenders, usable by zones */
@@ -115,7 +145,8 @@ export interface Info {
 
 export interface HistoryEntry {
   ts: number;
-  type: 'zone_stop' | 'program_start' | 'program_end' | 'skip' | 'safety_stop';
+  type: 'zone_stop' | 'program_start' | 'program_end' | 'skip' | 'safety_stop' | 'alert';
+  lpm?: number;
   zone: number;
   program: number;
   source: string;
@@ -137,6 +168,8 @@ export interface Irrigation {
     wind_kmh: number;
   };
   dormancy: { mode: 'off' | 'climate' | 'dates'; tmax_c: number; et0_mm: number; margin_c: number; resume_days: number; from: string; to: string };
+  flow: { enabled: boolean; pulses_per_l: number; leak_lpm: number; high_pct: number; low_pct: number; settle: number; alert_delay: number };
+  budget_pct: number;
   max_zone_runtime: number;
   et0_reference: number;
   max_adjust_pct: number;
@@ -162,6 +195,7 @@ export interface Settings {
   manual_default_min: number;
   temp_pin?: number;       /* -1 = none */
   temp_offset?: number;    /* °C */
+  flow_pin?: number;       /* -1 = none */
   role?: 'controller' | 'extender';
   link_enabled?: boolean;
   link_host?: string;

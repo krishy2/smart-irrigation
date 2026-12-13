@@ -17,8 +17,9 @@ void history_add(const irr_event_t *ev, uint32_t ts)
 {
     if (ev->type == IRR_EV_ZONE_START) return;      /* zone_stop carries the run */
     hist_t &h = s_h[(s_head + s_len) % HIST_N];
-    h = { ts, (uint8_t)ev->type, ev->zone, ev->program, (uint8_t)ev->source, (uint8_t)ev->skip,
-          ev->factor_pct, ev->seconds };
+    bool alert = ev->type == IRR_EV_ALERT;     /* alert type in skip, l/min x 10 in factor */
+    h = { ts, (uint8_t)ev->type, ev->zone, ev->program, (uint8_t)(alert ? ev->alert : ev->skip),
+          (uint16_t)(alert ? ev->lpm * 10 + 0.5f : ev->factor_pct), ev->seconds };
     if (s_len < HIST_N) s_len++;
     else s_head = (s_head + 1) % HIST_N;
 }
@@ -38,6 +39,10 @@ cJSON *history_json(uint32_t from, uint32_t to, int limit)
         cJSON_AddStringToObject(j, "source", irr_source_name((irr_source_t)e.source));
         if (e.type == IRR_EV_SKIP) cJSON_AddStringToObject(j, "reason", irr_skip_name((irr_skip_t)e.skip));
         if (e.type == IRR_EV_PROGRAM_START) cJSON_AddNumberToObject(j, "factor", e.factor);
+        if (e.type == IRR_EV_ALERT) {
+            cJSON_AddStringToObject(j, "reason", irr_alert_name((irr_alert_t)e.skip));
+            cJSON_AddNumberToObject(j, "lpm", e.factor / 10.0);
+        }
         cJSON_AddNumberToObject(j, "seconds", e.seconds);
         cJSON_AddItemToArray(arr, j);
         n++;

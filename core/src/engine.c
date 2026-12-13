@@ -147,6 +147,8 @@ uint16_t irr_plan_program(const irr_config_t *cfg, const irr_program_t *p,
             factor *= p->monthly_pct[month - 1] / 100.0f;
         }
     }
+    float budget = adjust && cfg->budget_pct ? cfg->budget_pct / 100.0f : 1.0f;
+    factor *= budget;
     if (factor_pct) {
         *factor_pct = (uint16_t)(factor * 100.0f + 0.5f);
     }
@@ -160,7 +162,7 @@ uint16_t irr_plan_program(const irr_config_t *cfg, const irr_program_t *p,
         uint32_t secs;
         if (adjust && p->adjust == IRR_ADJUST_WATER_BALANCE) {
             float d = deficits ? deficits[z->id - 1] : z->taw;
-            secs = irr_bucket_runtime(z, d, s->duration_s);
+            secs = (uint32_t)(irr_bucket_runtime(z, d, s->duration_s) * budget + 0.5f);
         } else {
             secs = (uint32_t)(s->duration_s * factor + 0.5f);
         }
@@ -569,6 +571,10 @@ static void scheduler(irr_engine_t *e, const irr_now_t *now)
             }
             if (e->dormant) {
                 skip_event(e, p->id, IRR_SKIP_DORMANT);
+                continue;
+            }
+            if (e->flow.lockout) {
+                skip_event(e, p->id, IRR_SKIP_FLOW_ALERT);
                 continue;
             }
             if (now->day < e->rain_delay_until) {

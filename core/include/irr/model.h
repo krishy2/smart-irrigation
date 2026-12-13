@@ -39,13 +39,33 @@ typedef enum {
     IRR_ZONE_CUSTOM,
 } irr_zone_type_t;
 
+/* Soil texture: water holding capacity and how fast water soaks in. */
+typedef enum {
+    IRR_SOIL_SAND = 0,
+    IRR_SOIL_SANDY_LOAM,
+    IRR_SOIL_LOAM,
+    IRR_SOIL_CLAY_LOAM,
+    IRR_SOIL_CLAY,
+} irr_soil_t;
+
+/* Ground slope: steeper ground takes water in more slowly before it runs off. */
+typedef enum {
+    IRR_SLOPE_FLAT = 0,         /* < 5 % */
+    IRR_SLOPE_GENTLE,           /* 5..8 % */
+    IRR_SLOPE_MODERATE,         /* 8..12 % */
+    IRR_SLOPE_STEEP,            /* > 12 % */
+} irr_slope_t;
+
 typedef struct {
     uint8_t id;                 /* 1..n */
     bool enabled;
     char name[IRR_NAME_LEN];
     uint8_t output;             /* HAL output index, 0-based */
     bool use_master;
-    irr_zone_type_t type;
+    irr_zone_type_t type;       /* plant / emitter type */
+    irr_soil_t soil;
+    irr_slope_t slope;
+    bool profile;               /* true: kc, taw, mad, cycle/soak follow type + soil + slope (irr_zone_apply_profile) */
     float kc;                   /* crop coefficient */
     float precip_rate;          /* mm/h applied by the emitters */
     float efficiency;           /* 0.3..1.0 */
@@ -150,6 +170,17 @@ typedef struct {
     uint16_t lag_s;             /* master off after zone */
 } irr_master_t;
 
+/* Flow meter on a pulse / contact input (firmware picks the GPIO). */
+typedef struct {
+    bool enabled;
+    float pulses_per_l;         /* meter K factor, e.g. 450 (hall sensor) or 0.1 (reed contact, 10 l per pulse) */
+    float leak_lpm;             /* alert when this much flows with all valves closed (0 = off) */
+    uint8_t high_pct;           /* alert + stop all when zone flow > expected * high_pct / 100 (0 = off) */
+    uint8_t low_pct;            /* alert when zone flow < expected * low_pct / 100 (0 = off) */
+    uint16_t settle_s;          /* ignore this long after a valve opens or closes */
+    uint16_t alert_s;           /* condition must last this long */
+} irr_flow_cfg_t;
+
 typedef struct {
     irr_zone_t zones[IRR_MAX_ZONES];
     uint8_t n_zones;
@@ -158,6 +189,8 @@ typedef struct {
     irr_master_t master;
     irr_skip_rules_t skip;
     irr_dormancy_t dormancy;
+    irr_flow_cfg_t flow;
+    uint8_t budget_pct;             /* water budget: scales every weather-adjusted run, 100 = unchanged */
     uint32_t max_zone_runtime_s;    /* hard safety limit per slot */
     float et0_reference;            /* mm/day, typical peak-season ET0 for percent mode */
     uint8_t max_adjust_pct;         /* clamp for percent mode, e.g. 200 */
@@ -165,6 +198,8 @@ typedef struct {
 
 /* Defaults for a zone type (kc, precip rate, efficiency, taw, mad, cycle/soak). */
 void irr_zone_defaults(irr_zone_t *z, irr_zone_type_t type);
+/* Derive kc, taw, mad, max cycle and min soak from type, soil, slope and precip_rate. */
+void irr_zone_apply_profile(irr_zone_t *z);
 void irr_config_defaults(irr_config_t *cfg, uint8_t n_zones);
 void irr_program_defaults(irr_program_t *p, uint8_t id);
 

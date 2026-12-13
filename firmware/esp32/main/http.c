@@ -284,6 +284,43 @@ static esp_err_t h_rain_delay(httpd_req_t *r)
     return send_ok(r);
 }
 
+/* POST /api/budget {"pct": 10..200}: control scope, so a client can use the slider. */
+static esp_err_t h_budget(httpd_req_t *r)
+{
+    if (!auth(r, SCOPE_CONTROL)) return ESP_OK;
+    cJSON *j = read_json(r);
+    const cJSON *p = cJSON_GetObjectItem(j, "pct");
+    int pct = cJSON_IsNumber(p) ? (int)(p->valuedouble + 0.5) : -1;
+    cJSON_Delete(j);
+    if (pct < 10 || pct > 200) return send_err(r, "400 Bad Request", "bad_request", "pct must be 10..200");
+    app_lock();
+    g_cfg.budget_pct = (uint8_t)pct;
+    app_save_config();
+    app_unlock();
+    app_notify();
+    return send_ok(r);
+}
+
+static esp_err_t h_alerts_clear(httpd_req_t *r)
+{
+    if (!auth(r, SCOPE_CONTROL)) return ESP_OK;
+    app_lock();
+    irr_flow_clear(&g_engine);
+    app_save_runtime();
+    app_unlock();
+    app_notify();
+    return send_ok(r);
+}
+
+static esp_err_t h_usage(httpd_req_t *r)
+{
+    if (!auth(r, SCOPE_READ)) return ESP_OK;
+    app_lock();
+    cJSON *j = app_usage_json();
+    app_unlock();
+    return send_json(r, "200 OK", j);
+}
+
 static esp_err_t h_zones_get(httpd_req_t *r)
 {
     if (!auth(r, SCOPE_READ)) return ESP_OK;
@@ -953,6 +990,9 @@ static const route_t ROUTES[] = {
     { "/api/stop", HTTP_POST, h_stop },
     { "/api/mode", HTTP_POST, h_mode },
     { "/api/rain-delay", HTTP_POST, h_rain_delay },
+    { "/api/budget", HTTP_POST, h_budget },
+    { "/api/alerts/clear", HTTP_POST, h_alerts_clear },
+    { "/api/usage", HTTP_GET, h_usage },
     { "/api/zones", HTTP_GET, h_zones_get },
     { "/api/zones", HTTP_PUT, h_zones_put },
     { "/api/zones/*", HTTP_PUT, h_zone_item },

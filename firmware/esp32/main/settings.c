@@ -70,6 +70,7 @@ void settings_defaults(app_settings_t *s)
     snprintf(s->mqtt_base, sizeof(s->mqtt_base), "evapo/%02x%02x%02x", mac[3], mac[4], mac[5]);
     s->manual_default_min = 10;
     s->temp_pin = -1;
+    s->flow_pin = -1;
     s->role = ROLE_CONTROLLER;
     snprintf(s->rep_ssid, sizeof(s->rep_ssid), "Evapo-%02X%02X-Repeater", mac[4], mac[5]);
 }
@@ -99,6 +100,7 @@ cJSON *settings_to_json(const app_settings_t *s, bool secrets)
     N("manual_default_min", manual_default_min);
     N("temp_pin", temp_pin);
     N("temp_offset", temp_offset);
+    N("flow_pin", flow_pin);
     cJSON_AddStringToObject(j, "role", s->role == ROLE_EXTENDER ? "extender" : "controller");
     B("link_enabled", link_enabled);
     S("link_host", link_host);
@@ -179,6 +181,8 @@ void settings_from_json(const cJSON *j, app_settings_t *s)
     if (gn(j, "manual_default_min", &d) && d >= 1 && d <= 240) s->manual_default_min = (uint16_t)d;
     if (gn(j, "temp_pin", &d)) s->temp_pin = board_temp_pin_ok((int)d) ? (int8_t)d : -1;
     if (gn(j, "temp_offset", &d) && d >= -10 && d <= 10) s->temp_offset = (float)d;
+    if (gn(j, "flow_pin", &d)) s->flow_pin = board_flow_pin_ok((int)d) ? (int8_t)d : -1;
+    if (s->flow_pin >= 0 && s->flow_pin == s->temp_pin) s->flow_pin = -1;     /* one use per pin */
     const cJSON *x = cJSON_GetObjectItemCaseSensitive(j, "role");
     if (cJSON_IsString(x)) s->role = strcmp(x->valuestring, "extender") == 0 ? ROLE_EXTENDER : ROLE_CONTROLLER;
     gb(j, "link_enabled", &s->link_enabled);

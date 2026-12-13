@@ -103,21 +103,13 @@ static uint8_t crc8(const uint8_t *p, uint8_t n)
  * (TX), serial input on GPIO3 (RX). */
 void temp_start()
 {
-    if (s_pin == 1 || s_pin == 3) {
-        Serial.end();
-        Serial.begin(115200);
-    }
     s_pin = board_temp_pin_ok(g_set.temp_pin) ? g_set.temp_pin : -1;
     s_conv_at = 0;
     s_next = millis() + 1000;
     s_fails = 0;
     s_valid = false;
     s_err = nullptr;
-    if (s_pin == 1) Serial.end();
-    if (s_pin == 3) {
-        Serial.end();
-        Serial.begin(115200, SERIAL_8N1, SERIAL_TX_ONLY);
-    }
+    board_serial_apply();
     if (s_pin >= 0) {
         pinMode(s_pin, INPUT);      /* selects the GPIO function; the external pull-up holds the bus */
         GPOC = 1u << s_pin;

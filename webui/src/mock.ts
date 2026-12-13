@@ -4,8 +4,9 @@
 // It is a small model of the controller, not canned replies: a simulated clock, a run queue built
 // with the same planner the editor preview uses (cycle/soak, zone delay, weather factor), scheduled
 // starts with skip rules, rain delay, winter shutdown (climate or dates), manual runs and history.
-import type { HistoryEntry, Info, Program, Settings, State, Weather, WeatherDay, Zone } from './types';
+import type { HistoryEntry, Info, Program, Settings, State, Usage, Weather, WeatherDay, Zone } from './types';
 import { planProgram, type Slot } from './plan';
+import { applyProfile } from './util';
 
 export type Board = 'esp32' | 'sonoff';
 export interface Scenario {
@@ -15,6 +16,8 @@ export interface Scenario {
   rain: boolean; // heavy rain in today's forecast
   setup: boolean; // unprovisioned: setup wizard / AP mode
   login: boolean; // password required
+  offline?: boolean; // no internet: last known forecast
+  alert?: boolean; // flow meter: broken pipe alert
 }
 
 const q = new URLSearchParams(location.search);
@@ -25,6 +28,8 @@ export const initialScenario: Scenario = {
   rain: !!q.get('rain'),
   setup: !!q.get('setup'),
   login: !!q.get('login'),
+  offline: !!q.get('offline'),
+  alert: !!q.get('alert'),
 };
 
 /* ------------------------------------------------------------------ helpers */
@@ -48,7 +53,8 @@ function zone(id: number, name: string, type: Zone['type'], extra: Partial<Zone>
     vegetables: { kc: 0.9, precip_rate: 10, efficiency: 0.85, taw: 20, max_cycle: 0, min_soak: 0 },
     custom: { kc: 0.7, precip_rate: 20, efficiency: 0.75, taw: 30, max_cycle: 0, min_soak: 0 },
   };
-  return { id, enabled: true, name, output: id - 1, use_master: true, type, mad: 0.5, flow_expected: 0, ...d[type], ...extra } as Zone;
+  const z = { id, enabled: true, name, output: id - 1, use_master: true, type, soil: 'loam', slope: 'flat', profile: true, mad: 0.5, flow_expected: 0, ...d[type], ...extra } as Zone;
+  return z.profile ? applyProfile(z) : z;
 }
 
 /* ------------------------------------------------------------------ model */
@@ -101,9 +107,9 @@ export function seed(s: Scenario) {
   const sonoff = s.board === 'sonoff';
 
   zones = [
-    zone(1, 'Front lawn', 'lawn'),
+    zone(1, 'Front lawn', 'lawn', { soil: 'clay_loam', slope: 'gentle' }),
     zone(2, 'Back lawn', 'lawn'),
-    zone(3, 'Hedges', 'shrubs'),
+    zone(3, 'Hedges', 'shrubs', { soil: 'sandy_loam' }),
     zone(4, 'Vegetable beds', 'vegetables'),
     zone(5, 'Fruit trees', 'trees'),
     zone(6, 'Flower beds', 'drip'),
@@ -154,13 +160,15 @@ export function seed(s: Scenario) {
     network: s.setup
       ? { connected: false, ssid: '', ip: '192.168.4.1', hostname: 'evapo-a13f2a', rssi: 0, ap: true, ap_ssid: 'Evapo-3F2A' }
       : { connected: true, ssid: 'HomeNet', ip: '192.168.1.48', hostname: 'evapo-a13f2a', rssi: -58, ap: false, ap_ssid: 'Evapo-3F2A', repeater: false, repeater_clients: 0 },
-    caps: { link: true, repeater: true }, role: 'controller',
+    flow_pins: [{ gpio: 5 }, { gpio: 6 }],
+    caps: { link: true, repeater: true, flow: true }, role: 'controller',
     ext_outputs: [1, 2, 3, 4].map((i) => ({ output: 15 + i, label: `Shed · ${i}`, online: true })),
   };
   if (sonoff) {
     Object.assign(info, {
       model: 'SONOFF-4CH', board: 'Sonoff 4CH R2 (ESP8285)', outputs: 4, name: 'Sonoff irrigation', rain_input: false, free_heap: 21480, temp_pins: [{ gpio: 2 }, { gpio: 3, note: 'rx' }, { gpio: 1, note: 'tx' }],
-      caps: { ws: false, tokens: true, history: true, ota_two_step: true }, ota: { free: 528384, size: 430080, minimal: false },
+      flow_pins: [{ gpio: 2 }, { gpio: 3, note: 'rx' }, { gpio: 1, note: 'tx' }],
+      caps: { ws: false, tokens: true, history: true, ota_two_step: true, flow: true }, ota: { free: 528384, size: 430080, minimal: false },
     });
   }
 
@@ -168,13 +176,15 @@ export function seed(s: Scenario) {
     provisioned: !s.setup, device_name: info.name, wifi_ssid: s.setup ? '' : 'HomeNet', lat: 41.3874, lon: 2.1686,
     location_name: 'Demo garden', utc_offset: 3600, tz_auto: true, tz_name: 'Europe/Madrid', weather_enabled: true,
     mqtt_enabled: true, mqtt_uri: 'mqtt://192.168.1.10:1883', mqtt_user: 'irrigation', mqtt_base: 'evapo/a13f2a',
-    mqtt_ha_discovery: true, mqtt_pass_set: true, manual_default_min: 10, temp_pin: sonoff ? 2 : 5, temp_offset: 0,
+    mqtt_ha_discovery: true, mqtt_pass_set: true, manual_default_min: 10, temp_pin: sonoff ? 2 : 6, temp_offset: 0, flow_pin: sonoff ? 3 : 5,
     tokens: [{ id: 0, name: 'Control4', scope: 1 }],
     role: 'controller', link_enabled: !sonoff, link_host: '', link_code_set: true, rep_enabled: false, rep_ssid: 'Evapo-3F2A-Repeater', rep_pass_set: false,
     irrigation: {
       master: sonoff ? { enabled: false, output: 255, lead: 2, lag: 5 } : { enabled: true, output: 8, lead: 2, lag: 5 },
       skip: { rain_sensor: true, rain_forecast_mm: 5, rain_forecast_prob: 60, rain_past_mm: 0, freeze: true, freeze_c: 2, wind: false, wind_kmh: 30 },
       dormancy: { mode: 'climate', tmax_c: 15, et0_mm: 1, margin_c: 3, resume_days: 3, from: '11-01', to: '02-28' },
+      flow: { enabled: true, pulses_per_l: 450, leak_lpm: 0.5, high_pct: 150, low_pct: 30, settle: 60, alert_delay: 30 },
+      budget_pct: 100,
       max_zone_runtime: 7200, et0_reference: 6, max_adjust_pct: 200,
     },
   };
@@ -185,7 +195,11 @@ export function seed(s: Scenario) {
     master_on: false, next_run: null,
     zones: zones.map((z) => ({ id: z.id, on: false, remaining: 0, deficit: [9.5, 11.2, 14.1, 6.0, 22.3, 12.8, 0, 9.0][z.id - 1] })),
     sensors: { rain: info.rain_input ? false : null, temp: s.setup ? undefined : 14.6 }, last_skip: null, time_valid: !s.setup, local_time: isoMin(today()),
+    budget_pct: 100, flow: null, alert: null,
+    plan: s.offline ? { source: 'last_known', fetched: Math.floor(clock / 1000) - 2 * 86400 - 3600, days_left: 4 } : { source: 'live', fetched: Math.floor(clock / 1000) - 1500, days_left: 6 },
   };
+  if (s.offline) weather.fetched = state.plan!.fetched;
+  if (s.alert) state.alert = { type: 'high_flow', zone: 2, lpm: 41.5, lockout: true };
 
   const now = Math.floor(clock / 1000);
   history = [
@@ -198,6 +212,7 @@ export function seed(s: Scenario) {
     { ts: now - 44000, type: 'zone_stop', zone: 3, program: 2, source: 'schedule', seconds: 840 },
     { ts: now - 87000, type: 'skip', zone: 0, program: 2, source: 'schedule', reason: 'rain_forecast', seconds: 0 },
     { ts: now - 120000, type: 'zone_stop', zone: 4, program: 0, source: 'remote', seconds: 300 },
+    ...(s.alert ? [{ ts: now - 200, type: 'alert', zone: 2, program: 1, source: 'schedule', reason: 'high_flow', lpm: 41.5, seconds: 0 }] : []),
     { ts: now - 170000, type: 'skip', zone: 0, program: 1, source: 'schedule', reason: 'no_water_needed', seconds: 0 },
   ].filter((h) => !sonoff || h.zone <= 4) as HistoryEntry[];
 
@@ -287,7 +302,7 @@ function nextStart(after: number): { at: Date; program: number } | null {
 }
 
 function slotsFor(p: Program, adjust = true) {
-  const factor = adjust ? weather.factor : 100;
+  const factor = adjust ? Math.round((weather.factor * settings.irrigation.budget_pct) / 100) : 100;
   return planProgram(adjust ? p : { ...p, adjust: 'off' }, zones, factor, today().getMonth() + 1, settings.irrigation.max_zone_runtime);
 }
 
@@ -405,10 +420,39 @@ function sync() {
   state.master_on = running && settings.irrigation.master.enabled;
   state.zones = state.zones.map((z) => ({ ...z, on: running && cur!.zone === z.id, remaining: running && cur!.zone === z.id ? left : 0 }));
   state.local_time = isoMin(today());
+  const fz = running && cur!.zone ? zones.find((z) => z.id === cur!.zone) : undefined;
+  const metered = settings.irrigation.flow.enabled && (settings.flow_pin ?? -1) >= 0;
+  state.flow = metered ? { lpm: fz ? zoneLpm(fz) : 0, total_l: 18342, learned: zones.map(zoneLpm) } : null;
+  state.budget_pct = settings.irrigation.budget_pct;
   const n = state.mode === 'off' || state.season?.dormant ? null : nextStart(clock);
   state.next_run = n ? { at: isoMin(n.at), program: n.program } : null;
   info.uptime += 0;
   state = { ...state };
+}
+
+/** Simulated normal flow of a zone, l/min. */
+function zoneLpm(z: Zone) {
+  if (z.flow_expected) return z.flow_expected;
+  return { lawn: 18.5, shrubs: 9.2, trees: 6.4, drip: 3.1, vegetables: 7.8, custom: 10 }[z.type];
+}
+
+/** 31 days / 13 months of plausible usage, derived from the programs. */
+function usage(): Usage {
+  const metered = settings.irrigation.flow.enabled && (settings.flow_pin ?? -1) >= 0;
+  const days = Array.from({ length: 31 }, (_, i) => {
+    const d = new Date(clock - i * 86400000);
+    const s = zones.map((z) => (z.enabled && (i + z.id) % (z.type === 'lawn' ? 2 : 3) === 0 ? Math.round(900 + ((i * 37 + z.id * 101) % 900)) : 0));
+    return { date: iso(d), s, l: s.map((x, k) => Math.round((x / 60) * zoneLpm(zones[k]) * 10) / 10), other: metered && i % 9 === 4 ? 12.5 : 0, metered };
+  });
+  const months = Array.from({ length: 13 }, (_, i) => {
+    const d = new Date(clock);
+    d.setDate(1);
+    d.setMonth(d.getMonth() - i);
+    const season = [0.2, 0.25, 0.45, 0.7, 0.9, 1.1, 1.25, 1.2, 0.95, 0.6, 0.3, 0.15][d.getMonth()];
+    const s = zones.map((z) => (z.enabled ? Math.round(season * 15 * (z.type === 'lawn' ? 1500 : 1000)) : 0));
+    return { month: `${d.getFullYear()}-${pad(d.getMonth() + 1)}`, s, l: s.map((x, k) => Math.round((x / 60) * zoneLpm(zones[k]))), other: metered ? 40 : 0, metered };
+  });
+  return { metered, days, months, zones: zones.map((z) => ({ id: z.id, name: z.name, lpm: zoneLpm(z) })) };
 }
 
 /* ------------------------------------------------------------------ HTTP */
@@ -490,6 +534,14 @@ export async function mockFetch(method: string, path: string, body?: any): Promi
     return ok();
   }
   if (p === '/api/stop') { stopAll(); return ok(); }
+  if (p === '/api/budget') {
+    const v = +body?.pct;
+    if (!(v >= 10 && v <= 200)) return json(400, { error: 'bad_request', message: 'pct must be 10..200' });
+    settings.irrigation.budget_pct = v;
+    return ok();
+  }
+  if (p === '/api/alerts/clear') { state.alert = null; return ok(); }
+  if (p === '/api/usage') return json(200, usage());
   if (p === '/api/tokens' && method === 'POST') {
     const id = Math.max(-1, ...settings.tokens.map((t) => t.id)) + 1;
     settings.tokens.push({ id, name: body?.name || `Token ${id}`, scope: body?.scope ?? 1 });
@@ -524,7 +576,7 @@ export async function mockFetch(method: string, path: string, body?: any): Promi
   if (m && m[1] === 'zones') {
     const z = zones.find((x) => x.id === +m[2]);
     if (!z) return json(404, { error: 'not_found', message: 'No such zone' });
-    if (method === 'PUT') { Object.assign(z, clone(body), { id: z.id }); sync(); return json(200, z); }
+    if (method === 'PUT') { Object.assign(z, clone(body), { id: z.id }); if (z.profile) Object.assign(z, applyProfile(z)); sync(); return json(200, z); }
     if (m[3] === 'run') {
       stopAll();
       const secs = Math.min(body?.duration ?? settings.manual_default_min * 60, settings.irrigation.max_zone_runtime);

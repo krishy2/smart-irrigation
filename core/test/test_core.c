@@ -5,6 +5,8 @@
 #include <string.h>
 
 #include "irr/api.h"
+#include "irr/forecast.h"
+#include "irr/usage.h"
 #include "irr/engine.h"
 #include "irr/json.h"
 
@@ -125,6 +127,10 @@ static void test_days(void)
 static void setup_cfg(irr_config_t *c)
 {
     irr_config_defaults(c, 4);
+    for (int i = 0; i < 4; i++) {      /* fixed lawn values, independent of the profile tables */
+        c->zones[i].profile = false;
+        irr_zone_defaults(&c->zones[i], IRR_ZONE_LAWN);
+    }
     c->n_programs = 1;
     irr_program_t *p = &c->programs[0];
     irr_program_defaults(p, 1);
@@ -655,6 +661,235 @@ static void test_output_hook(void)
     irr_output_valid = NULL;
 }
 
+
+/* ---------------------------------------------------------------- new: profiles, budget, flow, forecast, usage */
+
+static void test_profile(void)
+{
+    irr_zone_t z;
+    memset(&z, 0, sizeof(z));
+    z.soil = IRR_SOIL_LOAM;
+    z.profile = true;
+    irr_zone_defaults(&z, IRR_ZONE_LAWN);      /* spray 35 mm/h on loam (12 mm/h) */
+    CHECK(fabsf(z.kc - 0.8f) < 0.001f);
+    CHECK_EQ((int)z.taw, 26);                  /* 170 mm/m x 0.15 m */
+    CHECK_EQ(z.max_cycle_s, 420);              /* 3 mm / 23 mm/h = 7.8 min -> 7 min */
+    CHECK_EQ(z.min_soak_s, 840);               /* 420 s x (35/12 - 1) */
+    z.soil = IRR_SOIL_CLAY;
+    z.slope = IRR_SLOPE_STEEP;                 /* intake 5 x 0.4 = 2 mm/h */
+    irr_zone_apply_profile(&z);
+    CHECK_EQ(z.max_cycle_s, 300);              /* 3/33 h = 5.4 min -> 5 min */
+    CHECK_EQ(z.min_soak_s, 4980);              /* 300 x 16.5 = 4950, rounded up to a minute */
+    z.soil = IRR_SOIL_LOAM;
+    z.slope = IRR_SLOPE_FLAT;
+    irr_zone_defaults(&z, IRR_ZONE_DRIP);      /* 5 mm/h < intake: no cycle/soak */
+    CHECK_EQ(z.max_cycle_s, 0);
+    z.soil = IRR_SOIL_SAND;
+    irr_zone_apply_profile(&z);
+    CHECK_EQ(z.max_cycle_s, 0);
+    CHECK(fabsf(z.mad - 0.4f) < 0.001f);
+
+    /* JSON: profile wins over explicit values; off keeps them */
+    irr_zone_t y = z;
+    cJSON *j = cJSON_Parse("{\"type\":\"lawn\",\"soil\":\"clay\",\"slope\":\"flat\",\"profile\":true,\"taw\":99,\"max_cycle\":1}");
+    CHECK(irr_json_parse_zone(j, &y) == NULL);
+    CHECK_EQ(y.max_cycle_s, 360);
+    CHECK((int)y.taw == 26);
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"profile\":false,\"taw\":99,\"max_cycle\":120}");
+    CHECK(irr_json_parse_zone(j, &y) == NULL);
+    CHECK_EQ(y.max_cycle_s, 120);
+    CHECK((int)y.taw == 99);
+    cJSON_Delete(j);
+    j = cJSON_Parse("{\"soil\":\"mud\"}");
+    CHECK(irr_json_parse_zone(j, &y) != NULL);
+    cJSON_Delete(j);
+}
+
+static void test_budget(void)
+{
+    irr_config_t c;
+    setup_cfg(&c);
+    c.zones[0].max_cycle_s = c.zones[1].max_cycle_s = 0;
+    c.budget_pct = 80;
+    irr_slot_t s[IRR_MAX_SLOTS];
+    uint16_t f;
+    uint16_t n = irr_plan_program(&c, &c.programs[0], NULL, NULL, 6, true, s, IRR_MAX_SLOTS, &f);
+    CHECK_EQ(n, 2);
+    CHECK_EQ(f, 80);
+    CHECK_EQ(s[0].seconds, 960);
+    /* manual "as programmed" ignores the budget */
+    irr_plan_program(&c, &c.programs[0], NULL, NULL, 6, false, s, IRR_MAX_SLOTS, &f);
+    CHECK_EQ(s[0].seconds, 1200);
+    c.budget_pct = 5;
+    CHECK(irr_config_validate(&c, 4) != NULL);
+    /* MQTT command */
+    irr_config_t scratch;
+    irr_engine_t e;
+    c.budget_pct = 100;
+    irr_engine_init(&e, &c, NULL);
+    irr_now_t now = at(20000, 12, 0, 0, 10);
+    uint16_t mdm = 10;
+    irr_api_ctx_t ctx = { .cfg = &c, .scratch = &scratch, .engine = &e, .manual_default_min = &mdm, .n_outputs = 4, .now = &now };
+    irr_api_result_t r;
+    irr_api_handle(&ctx, "budget", "{\"pct\":120}", &r);
+    CHECK_EQ(c.budget_pct, 120);
+    CHECK(r.flags & IRR_API_CONFIG);
+    irr_api_handle(&ctx, "budget", "300", &r);
+    CHECK_EQ(c.budget_pct, 120);
+}
+
+static void test_flow(void)
+{
+    irr_config_t c;
+    setup_cfg(&c);
+    c.zones[0].max_cycle_s = c.zones[1].max_cycle_s = 0;
+    c.flow.enabled = true;
+    c.flow.pulses_per_l = 60;          /* 1 pulse/s = 1 l/min */
+    c.flow.settle_s = 20;
+    c.flow.alert_s = 10;
+    c.master.enabled = true;
+    c.master.output = 3;
+    c.n_zones = 3;
+    reset_io();
+    irr_engine_t e;
+    irr_engine_init(&e, &c, &HOOKS);
+    uint32_t mono = 100;
+    uint8_t zone;
+    float l;
+    irr_now_t now;
+#define FLOW_SECS(nsec, pps) for (int _i = 0; _i < (nsec); _i++) { now = at(20000, 12, 0, 0, ++mono); \
+        irr_engine_tick(&e, &now); irr_flow_tick(&e, (pps), &now, &zone, &l); }
+
+    /* learn zone 1 at 20 l/min */
+    now = at(20000, 12, 0, 0, mono);
+    irr_engine_run_zone(&e, 1, 340, IRR_SRC_MANUAL, &now);
+    FLOW_SECS(200, 20);
+    CHECK_EQ(zone, 1);
+    CHECK(fabsf(e.flow.rate_lpm - 20) < 0.01f);
+    FLOW_SECS(150, 20);
+    CHECK(fabsf(e.flow.learned[0] - 20) < 0.01f);
+    CHECK_EQ(count_events(IRR_EV_ALERT), 0);
+
+    /* broken pipe: 2x the learned flow -> everything stops, scheduled runs skipped */
+    irr_engine_run_zone(&e, 1, 600, IRR_SRC_MANUAL, &now);
+    FLOW_SECS(40, 40);
+    CHECK_EQ(count_events(IRR_EV_ALERT), 1);
+    CHECK_EQ(e.flow.alert, IRR_ALERT_HIGH_FLOW);
+    CHECK(e.flow.lockout);
+    CHECK_EQ(e.phase, IRR_PHASE_IDLE);
+    CHECK(!outputs[0] && !outputs[3]);
+    irr_api_result_t r;
+    irr_config_t scratch;
+    uint16_t mdm = 10;
+    irr_api_ctx_t ctx = { .cfg = &c, .scratch = &scratch, .engine = &e, .manual_default_min = &mdm, .n_outputs = 4, .now = &now };
+    irr_api_handle(&ctx, "alert/clear", "", &r);
+    CHECK(!e.flow.lockout);
+    CHECK_EQ(e.flow.alert, IRR_ALERT_NONE);
+
+    /* leak: flow with nothing running */
+    n_events = 0;
+    FLOW_SECS(60, 1);
+    CHECK_EQ(count_events(IRR_EV_ALERT), 1);
+    CHECK_EQ(e.flow.alert, IRR_ALERT_LEAK);
+    FLOW_SECS(60, 1);
+    CHECK_EQ(count_events(IRR_EV_ALERT), 1);       /* once until cleared */
+    irr_flow_clear(&e);
+
+    /* no flow on a learned zone */
+    n_events = 0;
+    irr_engine_run_zone(&e, 1, 300, IRR_SRC_MANUAL, &now);
+    FLOW_SECS(60, 0);
+    CHECK_EQ(count_events(IRR_EV_ALERT), 1);
+    CHECK_EQ(e.flow.alert, IRR_ALERT_NO_FLOW);
+    CHECK_EQ(e.phase, IRR_PHASE_RUN);              /* alert only */
+    CHECK(fabsf(e.flow.learned[0] - 20) < 0.01f);  /* alerted runs are not learned */
+#undef FLOW_SECS
+}
+
+static void test_forecast(void)
+{
+    /* Open-Meteo shaped response: 14 days from 2026-06-01 */
+    cJSON *j = cJSON_CreateObject();
+    cJSON *d = cJSON_AddObjectToObject(j, "daily");
+    cJSON *t = cJSON_AddArrayToObject(d, "time");
+    const char *keys[] = { "et0_fao_evapotranspiration", "precipitation_sum", "precipitation_probability_max",
+                           "temperature_2m_min", "temperature_2m_max", "wind_speed_10m_max" };
+    cJSON *a[6];
+    for (int k = 0; k < 6; k++) a[k] = cJSON_AddArrayToObject(d, keys[k]);
+    cJSON *sr = cJSON_AddArrayToObject(d, "sunrise");
+    for (int i = 0; i < 14; i++) {
+        char b[32];
+        snprintf(b, sizeof(b), "2026-06-%02d", i + 1);
+        cJSON_AddItemToArray(t, cJSON_CreateString(b));
+        for (int k = 0; k < 6; k++) cJSON_AddItemToArray(a[k], k == 2 && i < 7 ? cJSON_CreateNull() : cJSON_CreateNumber(i + k));
+        snprintf(b, sizeof(b), "2026-06-%02dT05:%02d", i + 1, i);
+        cJSON_AddItemToArray(sr, cJSON_CreateString(b));
+    }
+    irr_forecast_t fc;
+    CHECK(irr_forecast_parse(j, &fc) == NULL);
+    cJSON_Delete(j);
+    int32_t d0 = irr_days_from_civil(2026, 6, 1);
+    CHECK_EQ(fc.day0, d0);
+    CHECK_EQ(fc.n, 14);
+    irr_weather_t w;
+    CHECK(irr_forecast_weather(&fc, d0 + 7, &w));
+    CHECK(fabsf(w.et0_today - 7) < 0.01f);
+    CHECK(fabsf(w.et0_yesterday - 6) < 0.01f);
+    CHECK(fabsf(w.rain_yesterday - 7) < 0.01f);
+    CHECK_EQ(w.rain_prob, 9);
+    CHECK_EQ(w.sunrise_min, 5 * 60 + 7);
+    CHECK(w.has_week);
+    CHECK(fabsf(w.tmax_mean7 - 8) < 0.01f);      /* tmax = i+4, days 1..7 */
+    CHECK_EQ(irr_forecast_days_left(&fc, d0 + 7), 6);
+    /* offline for 6 days: still covered */
+    CHECK(irr_forecast_weather(&fc, d0 + 13, &w));
+    CHECK(fabsf(w.et0_today - 13) < 0.01f);
+    CHECK(!irr_forecast_weather(&fc, d0 + 14, &w));
+    CHECK(!w.valid);
+    CHECK(!irr_forecast_weather(&fc, d0, &w));   /* no yesterday */
+    /* persistence round trip */
+    cJSON *p = irr_forecast_to_json(&fc);
+    irr_forecast_t fc2;
+    CHECK(irr_forecast_from_json(p, &fc2));
+    cJSON_Delete(p);
+    CHECK(irr_forecast_weather(&fc2, d0 + 9, &w));
+    CHECK(fabsf(w.et0_today - 9) < 0.01f);
+    CHECK_EQ(w.sunrise_min, 5 * 60 + 9);
+}
+
+static void test_usage(void)
+{
+    static irr_usage_t u;
+    irr_usage_clear(&u);
+    int32_t d0 = irr_days_from_civil(2026, 5, 30);
+    irr_usage_add(&u, d0, 1, 600, 120, true);
+    irr_usage_add(&u, d0, 0, 0, 3, true);
+    irr_usage_add(&u, d0 + 2, 2, 300, 0, false);   /* 2026-06-01 */
+    irr_usage_add(&u, d0 + 2, 2, 300, 0, false);
+    irr_usage_add(&u, d0 + 1, 1, 60, 10, false);   /* out of order */
+    CHECK_EQ(u.n_days, 3);
+    CHECK_EQ(u.days[0].key, d0 + 2);
+    CHECK_EQ(u.days[0].secs[1], 600);
+    CHECK_EQ(u.days[1].key, d0 + 1);
+    CHECK_EQ(u.n_months, 2);
+    CHECK_EQ(u.months[1].secs[0], 660);
+    CHECK(fabsf(u.months[1].litres[0] - 130) < 0.01f);
+    CHECK(u.dirty);
+    for (int i = 0; i < 40; i++) irr_usage_add(&u, d0 + 3 + i, 1, 60, 1, true);
+    CHECK_EQ(u.n_days, IRR_USAGE_DAYS);
+    CHECK_EQ(u.days[0].key, d0 + 42);
+    cJSON *j = irr_usage_to_json(&u);
+    static irr_usage_t v;
+    irr_usage_from_json(j, &v);
+    cJSON_Delete(j);
+    CHECK_EQ(v.n_days, u.n_days);
+    CHECK_EQ(v.n_months, u.n_months);
+    CHECK_EQ(v.months[v.n_months - 1].secs[0], 660);
+    CHECK(fabsf(v.months[v.n_months - 1].other_l - 3) < 0.01f);
+    CHECK(!v.dirty);
+}
+
 int main(void)
 {
     test_calendar();
@@ -670,6 +905,11 @@ int main(void)
     test_dormancy();
     test_api();
     test_output_hook();
+    test_profile();
+    test_budget();
+    test_flow();
+    test_forecast();
+    test_usage();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

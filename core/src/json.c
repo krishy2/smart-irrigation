@@ -4,13 +4,15 @@
 #include <string.h>
 
 static const char *ZONE_TYPES[] = { "lawn", "shrubs", "trees", "drip", "vegetables", "custom" };
+static const char *SOILS[] = { "sand", "sandy_loam", "loam", "clay_loam", "clay" };
+static const char *SLOPES[] = { "flat", "gentle", "moderate", "steep" };
 static const char *ADJUST[] = { "off", "percent", "water_balance" };
 static const char *START_TYPES[] = { "fixed", "sunrise", "sunset" };
 static const char *DAY_MODES[] = { "weekdays", "interval", "odd", "even" };
 static const char *OVERLAP[] = { "queue", "skip" };
 static const char *DORMANT[] = { "off", "climate", "dates" };
 static const char *EVENTS[] = { "zone_start", "zone_stop", "program_start", "program_end",
-                                "skip", "safety_stop" };
+                                "skip", "safety_stop", "alert" };
 static const char *SOURCES[] = { "schedule", "manual", "remote" };
 
 #define COUNT(a) (int)(sizeof(a) / sizeof((a)[0]))
@@ -84,6 +86,9 @@ cJSON *irr_json_zone(const irr_zone_t *z)
     cJSON_AddNumberToObject(j, "output", z->output);
     cJSON_AddBoolToObject(j, "use_master", z->use_master);
     cJSON_AddStringToObject(j, "type", irr_zone_type_name(z->type));
+    cJSON_AddStringToObject(j, "soil", SOILS[z->soil < COUNT(SOILS) ? z->soil : IRR_SOIL_LOAM]);
+    cJSON_AddStringToObject(j, "slope", SLOPES[z->slope < COUNT(SLOPES) ? z->slope : 0]);
+    cJSON_AddBoolToObject(j, "profile", z->profile);
     cJSON_AddNumberToObject(j, "kc", z->kc);
     cJSON_AddNumberToObject(j, "precip_rate", z->precip_rate);
     cJSON_AddNumberToObject(j, "efficiency", z->efficiency);
@@ -100,6 +105,13 @@ const char *irr_json_parse_zone(const cJSON *j, irr_zone_t *z)
     if (!cJSON_IsObject(j)) return "zone must be an object";
     int t = get_enum(j, "type", ZONE_TYPES, COUNT(ZONE_TYPES), (int)z->type);
     if (t == -2) return "unknown zone type";
+    int soil = get_enum(j, "soil", SOILS, COUNT(SOILS), (int)z->soil);
+    if (soil == -2) return "unknown soil";
+    int slope = get_enum(j, "slope", SLOPES, COUNT(SLOPES), (int)z->slope);
+    if (slope == -2) return "unknown slope";
+    z->soil = (irr_soil_t)soil;
+    z->slope = (irr_slope_t)slope;
+    get_bool(j, "profile", &z->profile);
     if (t != (int)z->type) {
         irr_zone_defaults(z, (irr_zone_type_t)t);   /* type change resets defaults */
     }
@@ -116,6 +128,9 @@ const char *irr_json_parse_zone(const cJSON *j, irr_zone_t *z)
     get_u16(j, "max_cycle", &z->max_cycle_s);
     get_u16(j, "min_soak", &z->min_soak_s);
     get_f(j, "flow_expected", &z->flow_expected);
+    if (z->profile) {
+        irr_zone_apply_profile(z);      /* profile values win over explicit ones */
+    }
     return NULL;
 }
 
@@ -309,6 +324,16 @@ cJSON *irr_json_config(const irr_config_t *cfg)
     mmdd_str(cfg->dormancy.to, buf, sizeof(buf));
     cJSON_AddStringToObject(d, "to", buf);
 
+    cJSON *fl = cJSON_AddObjectToObject(j, "flow");
+    cJSON_AddBoolToObject(fl, "enabled", cfg->flow.enabled);
+    cJSON_AddNumberToObject(fl, "pulses_per_l", cfg->flow.pulses_per_l);
+    cJSON_AddNumberToObject(fl, "leak_lpm", cfg->flow.leak_lpm);
+    cJSON_AddNumberToObject(fl, "high_pct", cfg->flow.high_pct);
+    cJSON_AddNumberToObject(fl, "low_pct", cfg->flow.low_pct);
+    cJSON_AddNumberToObject(fl, "settle", cfg->flow.settle_s);
+    cJSON_AddNumberToObject(fl, "alert_delay", cfg->flow.alert_s);
+
+    cJSON_AddNumberToObject(j, "budget_pct", cfg->budget_pct);
     cJSON_AddNumberToObject(j, "max_zone_runtime", cfg->max_zone_runtime_s);
     cJSON_AddNumberToObject(j, "et0_reference", cfg->et0_reference);
     cJSON_AddNumberToObject(j, "max_adjust_pct", cfg->max_adjust_pct);
@@ -330,6 +355,8 @@ const char *irr_json_parse_config(const cJSON *j, irr_config_t *cfg)
             tmp.id = (uint8_t)(n + 1);
             tmp.enabled = true;
             tmp.output = n;
+            tmp.soil = IRR_SOIL_LOAM;
+            tmp.profile = true;
             irr_zone_defaults(&tmp, IRR_ZONE_LAWN);
             if (n < cfg->n_zones) tmp = cfg->zones[n];
             if ((err = irr_json_parse_zone(z, &tmp))) return err;
@@ -382,6 +409,17 @@ const char *irr_json_parse_config(const cJSON *j, irr_config_t *cfg)
         if (f && (!cJSON_IsString(f) || !parse_mmdd(f->valuestring, &cfg->dormancy.from))) return "invalid dormancy from";
         if (t && (!cJSON_IsString(t) || !parse_mmdd(t->valuestring, &cfg->dormancy.to))) return "invalid dormancy to";
     }
+    const cJSON *fl = cJSON_GetObjectItemCaseSensitive(j, "flow");
+    if (cJSON_IsObject(fl)) {
+        get_bool(fl, "enabled", &cfg->flow.enabled);
+        get_f(fl, "pulses_per_l", &cfg->flow.pulses_per_l);
+        get_f(fl, "leak_lpm", &cfg->flow.leak_lpm);
+        get_u8(fl, "high_pct", &cfg->flow.high_pct);
+        get_u8(fl, "low_pct", &cfg->flow.low_pct);
+        get_u16(fl, "settle", &cfg->flow.settle_s);
+        get_u16(fl, "alert_delay", &cfg->flow.alert_s);
+    }
+    get_u8(j, "budget_pct", &cfg->budget_pct);
     get_u32(j, "max_zone_runtime", &cfg->max_zone_runtime_s);
     get_f(j, "et0_reference", &cfg->et0_reference);
     get_u8(j, "max_adjust_pct", &cfg->max_adjust_pct);

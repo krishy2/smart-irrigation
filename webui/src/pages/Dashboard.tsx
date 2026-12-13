@@ -1,10 +1,33 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { api, refresh, useStore } from '../api';
 import { Modal, Num, Seg, toast } from '../components';
 import { t } from '../i18n';
 import { InstallBanner } from '../install';
 import type { Zone } from '../types';
-import { SKIP_TEXT, ZONE_TYPES, dur, relDay, timeOf } from '../util';
+import { ALERT_TEXT, SKIP_TEXT, ZONE_TYPES, dur, isoLocal, relDay, timeOf } from '../util';
+
+function ago(ts: number) {
+  const m = Math.round((Date.now() / 1000 - ts) / 60);
+  if (m < 120) return t('Open-Meteo · {0} min ago', m);
+  if (m < 48 * 60) return t('Open-Meteo · {0} h ago', Math.round(m / 60));
+  return t('Open-Meteo · {0} days ago', Math.round(m / 1440));
+}
+
+function Budget({ pct, onSet }: { pct: number; onSet: (v: number) => void }) {
+  const [v, setV] = useState(pct);
+  useEffect(() => setV(pct), [pct]);
+  return (
+    <div>
+      <div class="spread"><b style="font-weight:600">{t('Water budget')}</b><small>{t('Scales all weather-adjusted runs')}</small></div>
+      <div class="budget">
+        <small>50%</small>
+        <input type="range" min={50} max={150} step={5} value={v} onInput={(e) => setV(+(e.target as HTMLInputElement).value)} onChange={(e) => onSet(+(e.target as HTMLInputElement).value)} />
+        <small>150%</small>
+        <b>{v}%</b>
+      </div>
+    </div>
+  );
+}
 
 function wxIcon(rain: number, prob: number, tmax: number) {
   if (rain >= 5 && prob >= 50) return '🌧️';
@@ -69,6 +92,27 @@ export function Dashboard() {
       {state.season?.dormant && state.mode !== 'off' && (
         <div class="banner info">{t('❄ Winter shutdown: scheduled programs are paused{0}. Manual runs still work.', state.season.tmax7 !== undefined ? t(' (7-day high {0} °C)', state.season.tmax7) : '')}</div>
       )}
+      {state.alert && (
+        <div class="banner danger">
+          <span>
+            ⚠ {ALERT_TEXT[state.alert.type] ?? state.alert.type}
+            {state.alert.zone ? t(' · zone {0}', state.alert.zone) : ''}
+            {t(' · {0} l/min', state.alert.lpm)}
+            {state.alert.lockout ? t('. Scheduled programs are paused.') : ''}
+          </span>
+          <button class="btn sm" onClick={() => act('POST', '/api/alerts/clear', undefined, t('Alert cleared'))}>{t('Clear')}</button>
+        </div>
+      )}
+      {state.plan?.source === 'last_known' && (
+        <div class="banner info">
+          {state.plan.days_left > 0
+            ? t('📡 No internet: watering from the last forecast ({0}), good for {1} more days.', relDay(isoLocal(state.plan.fetched)), state.plan.days_left)
+            : t('📡 No internet: watering from the last forecast ({0}). It ends today.', relDay(isoLocal(state.plan.fetched)))}
+        </div>
+      )}
+      {state.plan?.source === 'programmed' && weather?.enabled && state.plan.fetched > 0 && (
+        <div class="banner warn">{t('📡 No forecast for today: programs run their programmed times.')}</div>
+      )}
       {state.rain_delay_until && <div class="banner info">{t('☔ Rain delay until {0}.', relDay(state.rain_delay_until))}</div>}
 
       <div class="grid">
@@ -96,6 +140,7 @@ export function Dashboard() {
                   {t('■ Stop all')}
                 </button>
                 {state.master_on && <span class="label">{t('Master valve open')}</span>}
+                {state.flow && <span class="label">{t('Flow {0} l/min', state.flow.lpm)}</span>}
               </div>
             </>
           ) : (
@@ -128,7 +173,7 @@ export function Dashboard() {
         <div class="card stack">
           <div class="spread">
             <h3>{t('Weather')}</h3>
-            {weather?.valid && <small>{t('Open-Meteo · {0} min ago', Math.round((Date.now() / 1000 - weather.fetched) / 60))}</small>}
+            {weather?.valid && <small>{ago(weather.fetched)}</small>}
           </div>
           {state.sensors.temp !== undefined && (
             <div class="row">
@@ -154,17 +199,20 @@ export function Dashboard() {
                 ))}
               </div>
               <div class="factor">
-                <Gauge pct={weather.factor} />
+                <Gauge pct={Math.round((weather.factor * (state.budget_pct ?? 100)) / 100)} />
                 <div>
                   <div style="font-weight:600">{weather.skip ? t('Skipping: {0}', SKIP_TEXT[weather.skip] ?? weather.skip) : t('Watering adjusted to weather')}</div>
                   <small>
-                    {t("Run times today are {0}% of the programmed time (percent mode). Water-balance programs use each zone's soil-water deficit.", weather.factor)}
+                    {t("Run times today are {0}% of the programmed time (percent mode). Water-balance programs use each zone's soil-water deficit.", Math.round((weather.factor * (state.budget_pct ?? 100)) / 100))}
                   </small>
                 </div>
               </div>
             </>
           ) : (
             <div class="muted">{weather?.error || t('No forecast yet. Set the location in Settings.')}</div>
+          )}
+          {state.budget_pct !== undefined && (
+            <Budget pct={state.budget_pct} onSet={(v) => act('POST', '/api/budget', { pct: v }, t('Water budget {0}%', v))} />
           )}
           <div class="row">
             <small>{t('Rain delay:')}</small>

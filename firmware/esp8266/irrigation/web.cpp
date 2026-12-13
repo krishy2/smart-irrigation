@@ -208,6 +208,21 @@ static void h_rain_delay()
     send_ok();
 }
 
+/* POST /api/budget {"pct": 10..200}: control scope, so a client can use the slider. */
+static void h_budget()
+{
+    if (!auth(SCOPE_CONTROL)) return;
+    cJSON *j = body_json();
+    const cJSON *p = cJSON_GetObjectItem(j, "pct");
+    int pct = cJSON_IsNumber(p) ? (int)(p->valuedouble + 0.5) : -1;
+    cJSON_Delete(j);
+    if (pct < 10 || pct > 200) return send_err(400, "bad_request", "pct must be 10..200");
+    g_cfg.budget_pct = (uint8_t)pct;
+    app_save_config();
+    app_notify();
+    send_ok();
+}
+
 static void h_zones(HTTPMethod m)
 {
     if (m == HTTP_GET) {
@@ -426,6 +441,7 @@ static void h_settings_put()
                         cJSON_GetObjectItem(j, "mqtt_user") || cJSON_GetObjectItem(j, "mqtt_pass") ||
                         cJSON_GetObjectItem(j, "mqtt_base");
     bool loc_changed = cJSON_GetObjectItem(j, "lat") || cJSON_GetObjectItem(j, "lon");
+    if (cJSON_GetObjectItem(j, "flow_pin")) flow_start();
     if (cJSON_GetObjectItem(j, "temp_pin") || cJSON_GetObjectItem(j, "temp_offset")) {
         temp_start();
         mqtt_changed = true;        /* reconnect: re-publishes the HA discovery for the sensor */
@@ -662,6 +678,15 @@ static void dispatch()
     }
     if (!strcmp(p, "mode") && m == HTTP_POST) return h_mode();
     if (!strcmp(p, "rain-delay") && m == HTTP_POST) return h_rain_delay();
+    if (!strcmp(p, "budget") && m == HTTP_POST) return h_budget();
+    if (!strcmp(p, "alerts/clear") && m == HTTP_POST) {
+        if (!auth(SCOPE_CONTROL)) return;
+        irr_flow_clear(&g_engine);
+        app_save_runtime();
+        app_notify();
+        return send_ok();
+    }
+    if (!strcmp(p, "usage") && m == HTTP_GET) { if (auth(SCOPE_READ)) send_json(200, app_usage_json()); return; }
     if (!strcmp(p, "zones")) return h_zones(m);
     if (!strncmp(p, "zones/", 6)) return h_zone_item(m, uri);
     if (!strcmp(p, "programs")) return h_programs(m);

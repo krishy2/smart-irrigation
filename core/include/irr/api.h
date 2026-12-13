@@ -79,6 +79,20 @@ const char *irr_json_parse_system(const cJSON *j, irr_config_t *cfg, uint16_t *m
 cJSON *irr_json_location(const irr_location_t *loc);
 const char *irr_json_parse_location(const cJSON *j, irr_location_t *loc);
 
+/* Event object as published on <base>/event and shown in the history. */
+cJSON *irr_json_event(const irr_event_t *ev);
+
+/* Where today's run times come from ("run on last known plan"). */
+typedef struct {
+    bool weather_enabled;
+    bool live;                  /* forecast fetched recently */
+    uint32_t fetched;           /* UTC of the last successful fetch, 0 = never */
+    int days_left;              /* forecast days left after today, -1 = today not covered */
+} irr_plan_src_t;
+
+/* Add "budget_pct", "flow" and "plan" to a state object (docs/HTTP_API.md). */
+void irr_json_state_extras(cJSON *st, const irr_engine_t *e, const irr_plan_src_t *plan, bool flow_input);
+
 /* Combined rain input: wired sensor OR unexpired MQTT value. */
 bool irr_ext_rain_active(const irr_ext_rain_t *r, uint32_t mono_s);
 

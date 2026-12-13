@@ -42,7 +42,7 @@ cJSON *irr_json_system(const irr_config_t *cfg, uint16_t manual_default_min)
 {
     cJSON *full = irr_json_config(cfg);
     cJSON *j = cJSON_CreateObject();
-    static const char *const KEYS[] = { "master", "skip", "dormancy", "max_zone_runtime", "et0_reference", "max_adjust_pct" };
+    static const char *const KEYS[] = { "master", "skip", "dormancy", "flow", "budget_pct", "max_zone_runtime", "et0_reference", "max_adjust_pct" };
     for (size_t i = 0; i < sizeof(KEYS) / sizeof(KEYS[0]); i++) {
         cJSON_AddItemToObject(j, KEYS[i], cJSON_DetachItemFromObjectCaseSensitive(full, KEYS[i]));
     }
@@ -58,13 +58,14 @@ const char *irr_json_parse_system(const cJSON *j, irr_config_t *cfg, uint16_t *m
     if (num_item(j, "max_zone_runtime", &d) && (d < 60 || d > 14400)) return "max_zone_runtime out of range (60..14400)";
     if (num_item(j, "max_adjust_pct", &d) && (d < 100 || d > 250)) return "max_adjust_pct out of range (100..250)";
     if (num_item(j, "et0_reference", &d) && (d <= 0 || d > 20)) return "et0_reference out of range";
+    if (num_item(j, "budget_pct", &d) && (d < 10 || d > 200)) return "budget_pct out of range (10..200)";
     if (num_item(j, "manual_default_min", &d)) {
         if (d < 1 || d > 240) return "manual_default_min out of range (1..240)";
         *manual_default_min = (uint16_t)d;
     }
     /* Only pass the system keys to the config parser (never zones/programs). */
     cJSON *w = cJSON_CreateObject();
-    static const char *const KEYS[] = { "master", "skip", "dormancy", "max_zone_runtime", "et0_reference", "max_adjust_pct" };
+    static const char *const KEYS[] = { "master", "skip", "dormancy", "flow", "budget_pct", "max_zone_runtime", "et0_reference", "max_adjust_pct" };
     for (size_t i = 0; i < sizeof(KEYS) / sizeof(KEYS[0]); i++) {
         cJSON *x = cJSON_GetObjectItemCaseSensitive(j, KEYS[i]);
         if (x) cJSON_AddItemReferenceToObject(w, KEYS[i], x);
@@ -106,6 +107,57 @@ const char *irr_json_parse_location(const cJSON *j, irr_location_t *l)
     if (cJSON_IsBool(b = cJSON_GetObjectItemCaseSensitive(j, "tz_auto"))) t.tz_auto = cJSON_IsTrue(b);
     *l = t;
     return NULL;
+}
+
+cJSON *irr_json_event(const irr_event_t *ev)
+{
+    cJSON *e = cJSON_CreateObject();
+    cJSON_AddStringToObject(e, "type", irr_event_name(ev->type));
+    cJSON_AddNumberToObject(e, "zone", ev->zone);
+    cJSON_AddNumberToObject(e, "program", ev->program);
+    cJSON_AddStringToObject(e, "source", irr_source_name(ev->source));
+    if (ev->type == IRR_EV_SKIP) cJSON_AddStringToObject(e, "reason", irr_skip_name(ev->skip));
+    if (ev->type == IRR_EV_ALERT) {
+        cJSON_AddStringToObject(e, "reason", irr_alert_name(ev->alert));
+        cJSON_AddNumberToObject(e, "lpm", (int)(ev->lpm * 10 + 0.5f) / 10.0);
+    }
+    if (ev->type == IRR_EV_PROGRAM_START) cJSON_AddNumberToObject(e, "factor", ev->factor_pct);
+    cJSON_AddNumberToObject(e, "seconds", ev->seconds);
+    return e;
+}
+
+void irr_json_state_extras(cJSON *st, const irr_engine_t *e, const irr_plan_src_t *plan, bool flow_input)
+{
+    const irr_config_t *cfg = e->cfg;
+    cJSON_AddNumberToObject(st, "budget_pct", cfg->budget_pct);
+    const irr_flow_t *f = &e->flow;
+    if (cfg->flow.enabled && flow_input) {
+        cJSON *fl = cJSON_AddObjectToObject(st, "flow");
+        cJSON_AddNumberToObject(fl, "lpm", (int)(f->rate_lpm * 10 + 0.5f) / 10.0);
+        cJSON_AddNumberToObject(fl, "total_l", (double)(int64_t)(f->total_l + 0.5));
+        cJSON *lr = cJSON_AddArrayToObject(fl, "learned");
+        for (uint8_t i = 0; i < cfg->n_zones; i++) {
+            const irr_zone_t *z = &cfg->zones[i];
+            cJSON_AddItemToArray(lr, cJSON_CreateNumber((int)(f->learned[z->id - 1] * 10 + 0.5f) / 10.0));
+        }
+    } else {
+        cJSON_AddNullToObject(st, "flow");
+    }
+    if (f->alert != IRR_ALERT_NONE) {
+        cJSON *a = cJSON_AddObjectToObject(st, "alert");
+        cJSON_AddStringToObject(a, "type", irr_alert_name(f->alert));
+        cJSON_AddNumberToObject(a, "zone", f->alert_zone);
+        cJSON_AddNumberToObject(a, "lpm", (int)(f->alert_lpm * 10 + 0.5f) / 10.0);
+        cJSON_AddBoolToObject(a, "lockout", f->lockout);
+    } else {
+        cJSON_AddNullToObject(st, "alert");
+    }
+    cJSON *p = cJSON_AddObjectToObject(st, "plan");
+    const char *src = "programmed";            /* no usable forecast: programmed run times */
+    if (plan->weather_enabled && plan->days_left >= 0) src = plan->live ? "live" : "last_known";
+    cJSON_AddStringToObject(p, "source", src);
+    cJSON_AddNumberToObject(p, "fetched", plan->fetched);
+    cJSON_AddNumberToObject(p, "days_left", plan->days_left);
 }
 
 cJSON *irr_api_result_json(const irr_api_result_t *r, uint32_t rev)
@@ -293,6 +345,15 @@ int irr_api_handle(irr_api_ctx_t *c, const char *sub, const char *payload, irr_a
             if (c->ext_rain->until_mono == 0 && ttl) c->ext_rain->until_mono = 1;
             r->flags |= IRR_API_STATE;
         }
+    } else if (strcmp(sub, "budget") == 0) {
+        /* {"pct":90} or a bare number */
+        if ((num_item(j, "pct", &d) || (cJSON_IsNumber(j) && (d = j->valuedouble, true))) && d >= 10 && d <= 200) {
+            c->cfg->budget_pct = (uint8_t)(d + 0.5);
+            r->flags |= IRR_API_STATE | IRR_API_CONFIG;
+        }
+    } else if (strcmp(sub, "alert/clear") == 0) {
+        irr_flow_clear(c->engine);
+        r->flags |= IRR_API_STATE | IRR_API_RUNTIME;
     } else if (strcmp(sub, "weather/refresh") == 0) {
         r->flags |= IRR_API_WEATHER;
     }

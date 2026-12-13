@@ -14,6 +14,7 @@ net_status_t g_net;
 irr_ext_rain_t g_ext_rain;
 uint32_t g_config_rev;
 char g_device_id[8];
+irr_usage_t g_usage;
 
 static bool s_runtime_dirty;
 static bool s_notify;
@@ -97,9 +98,39 @@ void app_save_runtime()
     cJSON_AddNumberToObject(j, "dormancy_day", g_engine.dormancy_day);
     cJSON *d = cJSON_AddArrayToObject(j, "deficit");
     for (int i = 0; i < IRR_MAX_ZONES; i++) cJSON_AddItemToArray(d, cJSON_CreateNumber(g_engine.deficit[i]));
+    const irr_flow_t &f = g_engine.flow;
+    cJSON *fl = cJSON_AddArrayToObject(j, "flow_learned");
+    for (int i = 0; i < IRR_MAX_ZONES; i++) cJSON_AddItemToArray(fl, cJSON_CreateNumber((int)(f.learned[i] * 100) / 100.0));
+    cJSON_AddNumberToObject(j, "alert", f.alert);
+    cJSON_AddNumberToObject(j, "alert_zone", f.alert_zone);
+    cJSON_AddNumberToObject(j, "alert_lpm", f.alert_lpm);
+    cJSON_AddBoolToObject(j, "lockout", f.lockout);
     put_json("/rt.json", j);
     s_runtime_dirty = false;
 }
+
+void app_save_usage()
+{
+    put_json("/usage.json", irr_usage_to_json(&g_usage));
+    g_usage.dirty = false;
+}
+
+cJSON *app_usage_json()
+{
+    cJSON *j = irr_usage_to_json(&g_usage);
+    cJSON_AddBoolToObject(j, "metered", app_flow_metered());
+    cJSON *z = cJSON_AddArrayToObject(j, "zones");
+    for (uint8_t i = 0; i < g_cfg.n_zones; i++) {
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddNumberToObject(x, "id", g_cfg.zones[i].id);
+        cJSON_AddStringToObject(x, "name", g_cfg.zones[i].name);
+        cJSON_AddNumberToObject(x, "lpm", (int)(irr_flow_expected(&g_engine, &g_cfg.zones[i]) * 10 + 0.5f) / 10.0);
+        cJSON_AddItemToArray(z, x);
+    }
+    return j;
+}
+
+bool app_flow_metered() { return g_cfg.flow.enabled && board_temp_pin_ok(g_set.flow_pin); }
 
 void app_mark_runtime_dirty() { s_runtime_dirty = true; }
 
@@ -122,7 +153,22 @@ static void load_runtime()
         if (i < IRR_MAX_ZONES && cJSON_IsNumber(x)) g_engine.deficit[i] = (float)x->valuedouble;
         i++;
     }
+    irr_flow_t &f = g_engine.flow;
+    i = 0;
+    cJSON_ArrayForEach(x, cJSON_GetObjectItem(j, "flow_learned")) {
+        if (i < IRR_MAX_ZONES && cJSON_IsNumber(x)) f.learned[i] = (float)x->valuedouble;
+        i++;
+    }
+    if (cJSON_IsNumber(x = cJSON_GetObjectItem(j, "alert"))) f.alert = (irr_alert_t)x->valueint;
+    if (cJSON_IsNumber(x = cJSON_GetObjectItem(j, "alert_zone"))) f.alert_zone = (uint8_t)x->valueint;
+    if (cJSON_IsNumber(x = cJSON_GetObjectItem(j, "alert_lpm"))) f.alert_lpm = (float)x->valuedouble;
+    f.lockout = cJSON_IsTrue(cJSON_GetObjectItem(j, "lockout"));
     cJSON_Delete(j);
+    cJSON *u = get_json("/usage.json");
+    if (u) {
+        irr_usage_from_json(u, &g_usage);
+        cJSON_Delete(u);
+    }
 }
 
 static void load_all()
@@ -172,7 +218,14 @@ static void hook_event(void *, const irr_event_t *ev) { app_on_event(ev); }
 void app_on_event(const irr_event_t *ev)
 {
     history_add(ev, (uint32_t)app_utc());
-    if (ev->type == IRR_EV_ZONE_STOP) s_runtime_dirty = true;
+    if (ev->type == IRR_EV_ZONE_STOP || ev->type == IRR_EV_ALERT) s_runtime_dirty = true;
+    if (ev->type == IRR_EV_ZONE_STOP && ev->zone) {
+        irr_now_t now;
+        app_now(&now);
+        bool metered = app_flow_metered();      /* litres come from the meter, second by second */
+        float est = metered ? 0 : ev->seconds / 60.0f * irr_flow_expected(&g_engine, irr_find_zone(&g_cfg, ev->zone));
+        if (now.valid) irr_usage_add(&g_usage, now.day, ev->zone, ev->seconds, est, false);
+    }
     mqtt_publish_event(ev);
     app_notify();
 }
@@ -257,6 +310,9 @@ cJSON *app_state_json()
     }
     cJSON_AddBoolToObject(j, "time_valid", now.valid);
     if (now.valid) add_local_iso(j, "local_time", now.day, (uint16_t)(now.sec_of_day / 60));
+    irr_plan_src_t plan;
+    weather_plan(&plan, &now);
+    irr_json_state_extras(j, &g_engine, &plan, app_flow_metered());
     return j;
 }
 
@@ -304,6 +360,7 @@ cJSON *app_info_json()
     cJSON_AddBoolToObject(j, "provisioned", g_set.provisioned);
     cJSON_AddBoolToObject(j, "rain_input", false);
     cJSON_AddItemToObject(j, "temp_pins", board_temp_pins_json());
+    cJSON_AddItemToObject(j, "flow_pins", board_temp_pins_json());
     cJSON_AddNumberToObject(j, "uptime", (double)(micros64() / 1000000ULL));
     cJSON_AddNumberToObject(j, "free_heap", ESP.getFreeHeap());
     cJSON_AddNumberToObject(j, "api", IRR_API_VERSION);
@@ -318,6 +375,7 @@ cJSON *app_info_json()
     cJSON_AddBoolToObject(caps, "tokens", true);
     cJSON_AddBoolToObject(caps, "history", true);
     cJSON_AddBoolToObject(caps, "ota_two_step", true);
+    cJSON_AddBoolToObject(caps, "flow", true);
     cJSON *ota = cJSON_AddObjectToObject(j, "ota");
     cJSON_AddNumberToObject(ota, "free", ESP.getFreeSketchSpace());
     cJSON_AddNumberToObject(ota, "size", ESP.getSketchSize());
@@ -375,7 +433,9 @@ void setup()
     irr_engine_init(&g_engine, &g_cfg, &hooks);
     irr_engine_set_latitude(&g_engine, g_set.loc.lat);
     load_runtime();
+    weather_start();
     temp_start();
+    flow_start();
     Serial.printf("%u zones, %u programs, provisioned=%d, heap %u\n", g_cfg.n_zones, g_cfg.n_programs,
                   g_set.provisioned, ESP.getFreeHeap());
 
@@ -399,13 +459,30 @@ void loop()
         s.rain_sensor_wet = irr_ext_rain_active(&g_ext_rain, now.mono_s);
         irr_engine_set_sensors(&g_engine, &s);
         bool was_dormant = g_engine.dormant;
+        weather_apply(&now);
         irr_engine_tick(&g_engine, &now);
+        if (app_flow_metered()) {
+            uint8_t fz;
+            float litres;
+            float before = g_engine.flow.rate_lpm;
+            irr_flow_tick(&g_engine, flow_take(), &now, &fz, &litres);
+            if (litres > 0 && now.valid) irr_usage_add(&g_usage, now.day, fz, 0, litres, true);
+            if ((int)(before * 10) != (int)(g_engine.flow.rate_lpm * 10)) s_notify = true;
+        }
+        static int32_t usage_day;
+        if (now.valid && now.day != usage_day) {
+            if (usage_day && g_usage.dirty) app_save_usage();
+            usage_day = now.day;
+        }
         bool active = g_engine.phase != IRR_PHASE_IDLE;
         if (g_engine.dormant != was_dormant) {
             s_runtime_dirty = true;
             s_notify = true;
         }
-        if (++n % 3600 == 0 || (s_runtime_dirty && !active)) app_save_runtime();
+        if (++n % 3600 == 0 || (s_runtime_dirty && !active)) {
+            app_save_runtime();
+            if (g_usage.dirty) app_save_usage();
+        }
         if (active || g_engine.phase != prev_phase) s_notify = true;
         prev_phase = g_engine.phase;
     }
@@ -424,6 +501,7 @@ void loop()
     if (s_restart_at && (int32_t)(millis() - s_restart_at) > 0) {
         board_all_off();
         app_save_runtime();
+        if (g_usage.dirty) app_save_usage();
         ESP.restart();
     }
 }

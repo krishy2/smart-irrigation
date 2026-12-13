@@ -35,9 +35,11 @@ The command and config handling is shared C code in [`core/src/api.c`](../core/s
 
 ## Events (device → broker, not retained)
 
-`evapo/<id>/event`: `{ "type":"zone_start|zone_stop|program_start|program_end|skip|safety_stop", "zone":3, "program":1, "source":"schedule|manual|remote", "reason":"rain_forecast", "seconds":600, "ts":1765540800 }`
+`evapo/<id>/event`: `{ "type":"zone_start|zone_stop|program_start|program_end|skip|safety_stop|alert", "zone":3, "program":1, "source":"schedule|manual|remote", "reason":"rain_forecast", "seconds":600, "ts":1765540800 }`
 
-`reason` is only present for `skip`: `rain_sensor`, `rain_forecast`, `rain_past`, `freeze`, `wind`, `rain_delay`, `mode_off`, `season` (program date window), `season_off` (winter shutdown), `no_water_needed`, `overlap`.
+`reason` is present for `skip`: `rain_sensor`, `rain_forecast`, `rain_past`, `freeze`, `wind`, `rain_delay`, `mode_off`, `season` (program date window), `season_off` (winter shutdown), `no_water_needed`, `overlap`, `flow_alert` (high-flow lockout not cleared). For `alert` (flow meter): `no_flow`, `leak`, `high_flow`, plus `lpm` (measured l/min); `zone` is 0 for a leak. These are the events for push notifications (app/cloud).
+
+`state` also has `budget_pct`, `flow`, `alert` and `plan` (see [HTTP_API.md](HTTP_API.md)).
 
 `season` in `state`: `dormant` is true while the winter shutdown is active (scheduled programs skipped, manual runs still allowed); `tmax7` / `et07` are the 7-day means of the daily high (°C) and ET₀ (mm) used for the decision (absent until weather data is available). `seconds` is the actual run time for `zone_stop` and the planned total for `program_start`. `ts` is UTC epoch seconds.
 
@@ -53,6 +55,8 @@ The command and config handling is shared C code in [`core/src/api.c`](../core/s
 | `cmd/rain_delay` | `{ "days":2 }` | Skip scheduled runs for N days (0 cancels, max 30). |
 | `cmd/sensor/rain` | `{ "wet":true, "ttl":3600 }` | External rain sensor (e.g. a Control4 contact). Wet blocks scheduled runs when the `rain_sensor` skip rule is on. `ttl` seconds, 0 = until changed. The value is combined (OR) with a wired rain input. Not persisted across reboots. |
 | `cmd/weather/refresh` | `{}` | Fetch the forecast now. |
+| `cmd/budget` | `{ "pct":90 }` or a bare number | Water budget 10..200 % (saved, bumps the config rev). |
+| `cmd/alert/clear` | `{}` | Clear the flow alert and the high-flow lockout. |
 
 All topics are relative to `evapo/<id>/`.
 
@@ -102,7 +106,8 @@ Not configurable over MQTT, by design (lock-out risk): Wi-Fi, MQTT broker settin
 
 ```json
 { "id":1, "enabled":true, "name":"Front lawn", "output":0, "use_master":false,
-  "type":"lawn", "kc":0.8, "precip_rate":12, "efficiency":0.75, "taw":25, "mad":0.5,
+  "type":"lawn", "soil":"loam", "slope":"flat", "profile":true,
+  "kc":0.8, "precip_rate":12, "efficiency":0.75, "taw":25, "mad":0.5,
   "max_cycle":0, "min_soak":0, "flow_expected":0 }
 ```
 
@@ -111,12 +116,15 @@ Not configurable over MQTT, by design (lock-out risk): Wi-Fi, MQTT broker settin
 | `output` | Relay index, 0-based (Sonoff: 0..3) |
 | `use_master` | Switch the master valve/pump output with this zone |
 | `type` | `lawn`, `shrubs`, `trees`, `drip`, `vegetables`, `custom`. Changing the type resets the agronomic defaults below (sent fields still win). |
+| `soil` | `sand`, `sandy_loam`, `loam`, `clay_loam`, `clay` |
+| `slope` | `flat` (< 5 %), `gentle` (5–8 %), `moderate` (8–12 %), `steep` (> 12 %) |
+| `profile` | `true` (default): `kc`, `taw`, `mad`, `max_cycle`, `min_soak` are derived from `type` + `soil` + `slope` + `precip_rate` (sent values for them are ignored). `false`: the values are used as sent. See [SCHEDULING.md](SCHEDULING.md#plant-and-soil-profile). |
 | `kc` | Crop coefficient |
 | `precip_rate` | Emitter application rate, mm/h |
 | `efficiency` | Irrigation efficiency, 0.3..1.0 |
 | `taw`, `mad` | Root-zone total available water (mm) and allowed depletion (0..1), water-balance mode |
 | `max_cycle`, `min_soak` | Cycle/soak in seconds (0 = off) |
-| `flow_expected` | l/min, 0 = unknown (flow alarm, ESP32 only) |
+| `flow_expected` | Normal flow, l/min. 0 = use the value learned by the flow meter. Used for high/low-flow alerts and for usage estimates without a meter. |
 
 ### Program (sequence) object
 
@@ -150,6 +158,9 @@ Not configurable over MQTT, by design (lock-out risk): Wi-Fi, MQTT broker settin
            "freeze":true, "freeze_c":2, "wind":false, "wind_kmh":35 },
   "dormancy":{ "mode":"climate", "tmax_c":15, "et0_mm":1.0, "margin_c":3, "resume_days":3,
                "from":"11-01", "to":"02-28" },
+  "flow":{ "enabled":false, "pulses_per_l":450, "leak_lpm":0.5, "high_pct":150, "low_pct":30,
+           "settle":60, "alert_delay":30 },
+  "budget_pct":100,
   "max_zone_runtime":7200, "et0_reference":6, "max_adjust_pct":200, "manual_default_min":10 }
 ```
 
@@ -158,6 +169,8 @@ Not configurable over MQTT, by design (lock-out risk): Wi-Fi, MQTT broker settin
 | `master` | Master valve / pump output, seconds on before (`lead`) and after (`lag`) a zone |
 | `skip` | Skip rules. Rain forecast skips when ≥ `rain_forecast_mm` with probability ≥ `rain_forecast_prob` % (0 = ignore probability). Open-Meteo is model data only (no radar), so `cmd/sensor/rain` is the way to feed a real rain sensor. |
 | `dormancy` | Winter shutdown, see below |
+| `flow` | Flow meter on a pulse/contact input (GPIO in the device settings, `flow_pin`). `pulses_per_l` = meter K factor (hall sensor ≈ 450; a reed water meter with 10 l/pulse = 0.1). Alerts after `settle` s from a valve change, when the condition lasts `alert_delay` s: **leak** = ≥ `leak_lpm` with no zone on (all outputs forced off); **high_flow** = zone flow > normal × `high_pct` % (stops everything incl. the master valve; scheduled runs are skipped with `flow_alert` until `cmd/alert/clear`); **no_flow** = zone flow < normal × `low_pct` %, or nothing at all (alert only). 0 disables a rule. Each zone's normal flow is learned from runs without an alert (unless `flow_expected` is set). Leak and no-flow detection need ≥ 1 pulse per litre. |
+| `budget_pct` | Water budget, 10..200 %: multiplies every weather-adjusted run (percent, off and water-balance modes). Manual runs and "run as programmed" are not scaled. |
 | `max_zone_runtime` | Software cap per zone run, seconds (60..14400). The output layer additionally enforces a fixed hardware cap that MQTT cannot change (Sonoff: 4 h). |
 | `et0_reference` | Typical peak-season ET₀ (mm/day) for `percent` mode |
 | `max_adjust_pct` | Upper clamp of the weather factor in `percent` mode |

@@ -45,6 +45,7 @@ typedef enum {
     IRR_SKIP_NO_WATER_NEEDED,
     IRR_SKIP_OVERLAP,
     IRR_SKIP_DORMANT,       /* seasonal shutdown */
+    IRR_SKIP_FLOW_ALERT,    /* high-flow (broken pipe) alert not cleared yet */
 } irr_skip_t;
 
 const char *irr_skip_name(irr_skip_t s);

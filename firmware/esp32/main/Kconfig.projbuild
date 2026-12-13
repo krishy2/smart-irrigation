@@ -68,6 +68,14 @@ config IRR_TEMP_GPIOS
         pins that are free on the board: not relays, I2C, buttons, flash/PSRAM or strapping
         pins that must not be pulled low at boot.
 
+config IRR_FLOW_GPIOS
+    string "GPIOs offered for a flow meter pulse / contact input (comma separated)"
+    default "5" if IRR_BOARD_ZONEFLOW_A
+    default ""
+    help
+        Board inputs meant for a flow meter (ZoneFlow: the FLOW terminal, GPIO5). The DS18B20
+        GPIOs (IRR_TEMP_GPIOS) are offered too. The user picks one (or none) in Settings.
+
 config IRR_OLED
     bool "SSD1306/SH1106 128x64 OLED on I2C"
     default n if IRR_BOARD_ZONEFLOW_A

@@ -131,11 +131,17 @@ static void render(void)
                 fb_text(0, 4, line, false);
             }
         }
-        if (g_weather.valid) {
-            int f = (int)(irr_percent_factor(&g_cfg, &g_engine.weather) * 100 + 0.5f);
+        if (g_engine.flow.alert != IRR_ALERT_NONE) {      /* flow alert replaces the weather lines */
+            snprintf(line, sizeof(line), "ALERT %s", irr_alert_name(g_engine.flow.alert));
+            fb_text(0, 6, line, true);
+            snprintf(line, sizeof(line), "Z%u %.1f l/min", g_engine.flow.alert_zone, g_engine.flow.alert_lpm);
+            fb_text(0, 7, line, false);
+        } else if (g_weather.valid) {
+            int f = (int)(irr_percent_factor(&g_cfg, &g_engine.weather) * 100 * g_cfg.budget_pct / 100 + 0.5f);
             snprintf(line, sizeof(line), "ET0 %.1fmm  adj %d%%", g_weather.et0[1], f);
             fb_text(0, 6, line, false);
-            snprintf(line, sizeof(line), "Rain %.1fmm %u%%", g_weather.rain[1], g_weather.rain_prob[1]);
+            bool live = g_weather.fetched && app_utc() - g_weather.fetched < 12 * 3600;
+            snprintf(line, sizeof(line), "Rain %.1fmm %u%%%s", g_weather.rain[1], g_weather.rain_prob[1], live ? "" : " old");
             fb_text(0, 7, line, false);
             fb_bar(5, f > 100 ? 100 : f);
         } else {

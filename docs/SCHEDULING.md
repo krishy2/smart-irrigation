@@ -59,12 +59,12 @@ A run (scheduled, manual zone, manual program, MQTT/C4 command) becomes a list o
 Open-Meteo forecast API, fetched every 3 h and at 30 min before each program start:
 
 - daily: `et0_fao_evapotranspiration`, `precipitation_sum`, `precipitation_probability_max`, `temperature_2m_min`, `temperature_2m_max`, `wind_speed_10m_max`
-- `past_days=7` (yesterday's actual values, and the 7-day means for the winter shutdown); `forecast_days=2`
+- `past_days=7` (yesterday's actual values, and the 7-day means for the winter shutdown); `forecast_days=7`
 - `timezone=auto`, location from setup (lat/lon picked on map or browser geolocation)
 
 Note: Open-Meteo's free API is for non-commercial use. A commercial product needs their paid API plan or a self-hosted Open-Meteo instance. To be decided before sale.
 
-If the forecast is unavailable: use last cached values up to 48 h, then fall back to the monthly historical average ET₀ stored at setup (Open-Meteo climate/archive API), then to 100%.
+**Run on last known plan** (implemented, `core/src/forecast.c`): the 14-day response is stored in flash. Every day the engine input for *today* is taken from that cache, so without internet (also after a reboot) the controller keeps adjusting, skipping for rain/freeze/wind and updating the water balance from the last forecast for up to 7 days. After that, programs run their programmed times (100 %) until the forecast is back. The UI shows a banner (`state.plan.source` = `last_known` / `programmed`), the OLED marks the rain line `old`.
 
 ### Method (default: water balance per zone)
 
@@ -81,6 +81,24 @@ runtime_s  = deficit / (precip_rate × efficiency) × 3600
 
 Bucket updates daily at local midnight with yesterday's actual ET₀ and rain; the scheduled run uses the current deficit. Watering resets it by the applied depth.
 
+### Plant and soil profile
+
+Implemented per zone (`type`, `soil`, `slope`, `profile`; `core/src/model.c irr_zone_apply_profile`):
+
+| | sand | sandy loam | loam | clay loam | clay |
+|---|---|---|---|---|---|
+| Available water, mm per m of soil | 70 | 120 | 170 | 180 | 170 |
+| Intake rate on flat ground, mm/h | 30 | 20 | 12 | 8 | 5 |
+
+Root depth by type: lawn 0.15 m, shrubs 0.45 m, trees 0.75 m, drip / vegetables / custom 0.3 m. Kc by type: lawn 0.8, shrubs 0.5, trees 0.6, drip 0.5, vegetables 0.9, custom 0.7. MAD 0.5 (0.4 for vegetables and sand). Slope multiplies the intake rate: flat 1.0, gentle 0.8, moderate 0.6, steep 0.4.
+
+- `taw = available water × root depth`
+- Cycle and soak only when the emitters apply water faster than the soil takes it in (`precip_rate > intake`): a cycle lasts until ~3 mm stands on the surface, `max_cycle = 3 mm / (precip − intake)` (3..60 min, rounded down to a minute); the soak lets that water in, `min_soak = max_cycle × (precip / intake − 1)` (10..120 min, rounded up). Example: spray lawn 35 mm/h on flat loam = 7 min cycles, 14 min soak; on steep clay = 5 min / 83 min. Drip and rotors on most soils need none.
+
+### Water budget
+
+`budget_pct` (10..200 %, Home screen slider 50..150 %) multiplies every weather-adjusted run on top of the weather and monthly factors, also in water-balance mode. A quick seasonal tweak without editing programs.
+
 ### Simple mode (`percent`)
 
 For users who set durations by hand: `factor = ET₀_forecast_today / ET₀_reference`, where reference is the typical peak-season ET₀ for that location (calculated at setup). Clamped 0–200%, then reduced by forecast rain.
@@ -93,7 +111,7 @@ For users who set durations by hand: `factor = ET₀_forecast_today / ET₀_refe
 | Forecast rain next 24 h ≥ X mm with probability ≥ Y% | 5 mm, 60% |
 | Rain in last 24 h ≥ X mm | 5 mm (water balance mode handles this automatically) |
 | Freeze: min temp (forecast or local sensor) ≤ X | 2 °C |
-| Wind ≥ X km/h | 30 km/h (spray zones only) |
+| Wind ≥ X km/h | 30 km/h, off by default (applies to all zones in v1) |
 | Soil moisture above threshold | Per zone, if sensor present |
 | Manual rain delay | N days |
 

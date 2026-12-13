@@ -20,6 +20,8 @@ const SCENARIOS: [string, string, Partial<Scenario>][] = [
   ['idle', 'Idle', { idle: true }],
   ['rain', 'Rain forecast', { idle: true, rain: true }],
   ['winter', 'Winter shutdown', { idle: true, winter: true }],
+  ['offline', 'No internet', { idle: true, offline: true }],
+  ['alert', 'Broken pipe alert', { idle: true, alert: true }],
   ['setup', 'First-time setup', { setup: true, idle: true }],
   ['login', 'Password login', { login: true }],
 ];
@@ -58,7 +60,7 @@ function clock() {
 
 function apply() {
   const s = SCENARIOS.find((x) => x[0] === scen)!;
-  sim.seed({ board, winter: false, idle: false, rain: false, setup: false, login: false, ...s[2] });
+  sim.seed({ board, winter: false, idle: false, rain: false, setup: false, login: false, offline: false, alert: false, ...s[2] });
   location.hash = '#/';
   loggedIn();
   render();

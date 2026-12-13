@@ -28,6 +28,8 @@ export function SettingsPage() {
   const setSkip = (x: Partial<Settings['irrigation']['skip']>) => setIrr({ skip: { ...irr.skip, ...x } });
   const dm = irr.dormancy;
   const setDm = (x: Partial<Settings['irrigation']['dormancy']>) => setIrr({ dormancy: { ...dm, ...x } });
+  const fl = irr.flow;
+  const setFl = (x: Partial<Settings['irrigation']['flow']>) => setIrr({ flow: { ...fl, ...x } });
 
   const save = async () => {
     try {
@@ -187,7 +189,7 @@ export function SettingsPage() {
             <Setting k={t('DS18B20 sensor')} d={t('Data pin, 4.7 kΩ pull-up to 3.3 V')}>
               <select value={s.temp_pin ?? -1} onChange={(e) => set({ temp_pin: +(e.target as HTMLSelectElement).value })}>
                 <option value={-1}>{t('None')}</option>
-                {info.temp_pins.map((p) => (
+                {info.temp_pins.filter((p) => p.gpio !== (s.flow_pin ?? -1)).map((p) => (
                   <option value={p.gpio}>{`GPIO${p.gpio}`}{p.note === 'rx' ? t(' (RX, serial input off)') : p.note === 'tx' ? t(' (TX, serial log off)') : ''}</option>
                 ))}
               </select>
@@ -202,6 +204,41 @@ export function SettingsPage() {
                 </Setting>
               </>
             )}
+          </div>
+        )}
+
+        {!!info.flow_pins?.length && fl && (
+          <div class="card">
+            <h3>{t('Flow meter')}</h3>
+            <Setting k={t('Input')} d={t('Pulse or contact output to GND (hall sensor or water meter with reed contact)')}>
+              <select value={s.flow_pin ?? -1} onChange={(e) => set({ flow_pin: +(e.target as HTMLSelectElement).value })}>
+                <option value={-1}>{t('None')}</option>
+                {info.flow_pins.filter((p) => p.gpio !== (s.temp_pin ?? -1)).map((p) => (
+                  <option value={p.gpio}>{`GPIO${p.gpio}`}{p.note === 'rx' ? t(' (RX, serial input off)') : p.note === 'tx' ? t(' (TX, serial log off)') : ''}</option>
+                ))}
+              </select>
+            </Setting>
+            <Setting k={t('Enabled')} d={state?.flow ? t('Now {0} l/min · {1} since restart', state.flow.lpm, `${Math.round(state.flow.total_l)} l`) : t('Measures water use, learns each zone and raises leak alerts')}>
+              <Toggle checked={fl.enabled} onChange={(v) => setFl({ enabled: v })} />
+            </Setting>
+            <Setting k={t('Pulses per litre')} d={t('From the meter label (e.g. 450; a 10 l/pulse meter = 0.1)')}>
+              <Num value={fl.pulses_per_l} step={0.1} min={0.001} width={80} onChange={(v) => setFl({ pulses_per_l: v })} />
+            </Setting>
+            <Setting k={t('Leak alert')} d={t('Flow with all valves closed; 0 = off')}>
+              <Num value={fl.leak_lpm} step={0.1} min={0} width={70} unit="l/min" onChange={(v) => setFl({ leak_lpm: v })} />
+            </Setting>
+            <Setting k={t('High flow alert')} d={t('Above the normal zone flow: stops everything; 0 = off')}>
+              <Num value={fl.high_pct} step={5} min={0} max={250} width={70} unit="%" onChange={(v) => setFl({ high_pct: v })} />
+            </Setting>
+            <Setting k={t('Low flow alert')} d={t('Below the normal zone flow (valve not opening); 0 = off')}>
+              <Num value={fl.low_pct} step={5} min={0} max={100} width={70} unit="%" onChange={(v) => setFl({ low_pct: v })} />
+            </Setting>
+            <Setting k={t('Settle / confirm time')} d={t('Ignored after a valve change / condition must last')}>
+              <span class="row" style="flex-wrap:nowrap">
+                <Num value={fl.settle} min={10} max={600} width={60} unit="s" onChange={(v) => setFl({ settle: v })} />
+                <Num value={fl.alert_delay} min={5} max={3600} width={60} unit="s" onChange={(v) => setFl({ alert_delay: v })} />
+              </span>
+            </Setting>
           </div>
         )}
 
