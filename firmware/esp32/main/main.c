@@ -234,6 +234,63 @@ static void hook_output(void *ctx, uint8_t output, bool on)
     else board_set_output(output, on);
 }
 
+/* ------------------------------------------------------- wiring test */
+
+static uint8_t s_test_out = 0xFF, s_test_master = 0xFF;
+static int64_t s_test_until;     /* us, esp_timer */
+
+static void test_set(uint8_t out, bool on)
+{
+    if (link_is_remote(out)) link_set_output(out, on);
+    else board_set_output(out, on);
+}
+
+static void test_stop(void)
+{
+    if (s_test_out != 0xFF) test_set(s_test_out, false);
+    if (s_test_master != 0xFF) test_set(s_test_master, false);
+    s_test_out = s_test_master = 0xFF;
+}
+
+int app_test_output(uint8_t output, uint32_t seconds)
+{
+    if (!seconds) { test_stop(); return 0; }
+    if (g_set.role == ROLE_EXTENDER) return -3;
+    if (g_engine.phase != IRR_PHASE_IDLE) return -2;
+    bool local = output < board_info()->n_outputs;
+    if (!local && !(link_is_remote(output) && link_output_valid(output))) return -1;
+    test_stop();
+    s_test_out = output;
+    /* open the master valve / pump too, so water flows like a real run */
+    if (g_cfg.master.enabled && g_cfg.master.output != IRR_NO_OUTPUT && g_cfg.master.output != output) {
+        s_test_master = g_cfg.master.output;
+        test_set(s_test_master, true);
+    }
+    test_set(output, true);
+    s_test_until = esp_timer_get_time() + (int64_t)seconds * 1000000;
+    return 0;
+}
+
+void app_test_tick(void)
+{
+    if (s_test_out == 0xFF) return;
+    if (esp_timer_get_time() >= s_test_until || g_engine.phase != IRR_PHASE_IDLE) {
+        test_stop();
+        app_notify();
+    }
+}
+
+cJSON *app_test_json(void)
+{
+    if (s_test_out == 0xFF) return NULL;
+    cJSON *t = cJSON_CreateObject();
+    cJSON_AddNumberToObject(t, "output", s_test_out);
+    int64_t left = (s_test_until - esp_timer_get_time()) / 1000000;
+    cJSON_AddNumberToObject(t, "remaining", left > 0 ? (double)left : 0);
+    if (s_test_master != 0xFF) cJSON_AddNumberToObject(t, "master_output", s_test_master);
+    return t;
+}
+
 static void hook_event(void *ctx, const irr_event_t *ev)
 {
     (void)ctx;
@@ -301,6 +358,8 @@ cJSON *app_state_json(void)
     cJSON_AddNumberToObject(run, "remaining", st.zone_remaining);
     cJSON_AddNumberToObject(run, "queue_remaining", st.queue_remaining);
     cJSON_AddBoolToObject(j, "master_on", st.master_on);
+    cJSON *tj = app_test_json();
+    if (tj) cJSON_AddItemToObject(j, "test", tj);    /* installer wiring test running */
 
     int32_t nd; uint16_t nm; uint8_t np;
     if (irr_engine_next_run(&g_engine, &now, &nd, &nm, &np)) {
@@ -459,6 +518,11 @@ cJSON *app_info_json(void)
     cJSON_AddBoolToObject(caps, "history", true);
     cJSON_AddBoolToObject(caps, "link", true);
     cJSON_AddBoolToObject(caps, "repeater", true);
+    cJSON_AddBoolToObject(caps, "installer", true);
+#ifdef CONFIG_IRR_OLED
+    cJSON_AddBoolToObject(caps, "oled", true);
+#endif
+    cJSON_AddBoolToObject(j, "installer_pin", g_set.inst_hash[0] != 0);
     cJSON_AddStringToObject(j, "role", g_set.role == ROLE_EXTENDER ? "extender" : "controller");
     if (g_set.role == ROLE_CONTROLLER) cJSON_AddItemToObject(j, "ext_outputs", link_outputs_json());
     cJSON_AddStringToObject(j, "fw", d->version);
@@ -528,11 +592,12 @@ static void engine_task(void *arg)
         irr_engine_set_sensors(&g_engine, &s);
         bool was_dormant = g_engine.dormant;
         if (g_set.role != ROLE_EXTENDER) irr_engine_tick(&g_engine, &now);   /* extenders run no schedule */
+        app_test_tick();
         if (g_engine.dormant != was_dormant) {
             s_runtime_dirty = true;
             changed_dormancy = true;
         }
-        bool active = g_engine.phase != IRR_PHASE_IDLE;
+        bool active = g_engine.phase != IRR_PHASE_IDLE || s_test_out != 0xFF;
         if (++n % 3600 == 0 || (s_runtime_dirty && !active)) {
             app_save_runtime();
             history_flush();

@@ -38,7 +38,11 @@ Not yet ported from ZoneFlow: per-zone current sensing, zero-cross supervision, 
 
 - First boot / no Wi-Fi for 5 min: opens AP `Evapo-XXXX` with a captive portal for the setup wizard. AP closes 60 s after joining Wi-Fi.
 - DS18B20 garden temperature (optional): the web UI offers the GPIOs in `CONFIG_IRR_TEMP_GPIOS` (menuconfig, per board; empty by default on every board because no board's free pins are confirmed yet, which hides the setting). Same behaviour and JSON as the Sonoff firmware: feeds the freeze rule, `sensors.temp` in state/MQTT, HA sensor.
-- Button: hold 10 s = AP mode, hold 30 s = factory reset.
+- Buttons and OLED: the setup button, plus optional NEXT/PREV buttons (`CONFIG_IRR_BUTTON_NEXT_GPIO` / `_PREV_GPIO`, default none). One button: short press = next page, hold 1 s and release = OK. Three buttons: NEXT/PREV move, OK selects. Hold OK 10 s = AP mode, 30 s = factory reset.
+- OLED pages: status, QR code of `http://evapo-<id>.local` (with the IP beside it), network. While the setup AP is open: join instructions, Wi-Fi join QR, `http://192.168.4.1` QR. QR codes from the vendored [qrcodegen](https://github.com/nayuki/QR-Code-generator) (MIT).
+- Quick water (no phone needed): OK on a home page opens the menu: Stop watering (when running), Quick water → zone → 1 to 120 min → starts as a manual run. Menus go back home after 30 s idle.
+- OLED text in English or Hungarian (Settings → Display language; accents are drawn without the accent).
+- Installer mode: an optional installer PIN (web UI Settings → Installer) hides the zone wiring test and advanced setup from the client. See [HTTP_API.md](../../docs/HTTP_API.md#installer-mode-esp32).
 - Safety: every valve has a max runtime; the ZoneFlow keep-alive drops all outputs if the firmware stops ticking for 3 s.
 - Master / zone extenders: one unit runs the schedule, up to 3 others add their outputs as zones (MQTT link on port 1884, fail-safe off after 10 s without a command). Wi-Fi repeater option (NAT, off by default). See [docs/LINK.md](../../docs/LINK.md).
 - OTA via web UI, with rollback if the new image does not confirm within 60 s.

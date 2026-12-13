@@ -71,6 +71,7 @@ void settings_defaults(app_settings_t *s)
     s->manual_default_min = 10;
     s->temp_pin = -1;
     s->role = ROLE_CONTROLLER;
+    strcpy(s->lang, "en");
     snprintf(s->rep_ssid, sizeof(s->rep_ssid), "Evapo-%02X%02X-Repeater", mac[4], mac[5]);
 }
 
@@ -97,6 +98,7 @@ cJSON *settings_to_json(const app_settings_t *s, bool secrets)
     S("mqtt_base", mqtt_base);
     B("mqtt_ha_discovery", mqtt_ha_discovery);
     N("manual_default_min", manual_default_min);
+    S("lang", lang);
     N("temp_pin", temp_pin);
     N("temp_offset", temp_offset);
     cJSON_AddStringToObject(j, "role", s->role == ROLE_EXTENDER ? "extender" : "controller");
@@ -118,6 +120,8 @@ cJSON *settings_to_json(const app_settings_t *s, bool secrets)
         S("wifi_pass", wifi_pass);
         S("admin_salt", admin_salt);
         S("admin_hash", admin_hash);
+        S("inst_salt", inst_salt);
+        S("inst_hash", inst_hash);
         S("mqtt_pass", mqtt_pass);
         S("link_code", link_code);
         S("rep_pass", rep_pass);
@@ -163,6 +167,10 @@ void settings_from_json(const cJSON *j, app_settings_t *s)
     gs(j, "wifi_pass", s->wifi_pass, sizeof(s->wifi_pass));
     gs(j, "admin_salt", s->admin_salt, sizeof(s->admin_salt));
     gs(j, "admin_hash", s->admin_hash, sizeof(s->admin_hash));
+    gs(j, "inst_salt", s->inst_salt, sizeof(s->inst_salt));
+    gs(j, "inst_hash", s->inst_hash, sizeof(s->inst_hash));
+    const cJSON *lg = cJSON_GetObjectItemCaseSensitive(j, "lang");
+    if (cJSON_IsString(lg) && (!strcmp(lg->valuestring, "en") || !strcmp(lg->valuestring, "hu"))) strcpy(s->lang, lg->valuestring);
     if (gn(j, "lat", &d) && d >= -90 && d <= 90) s->lat = d;
     if (gn(j, "lon", &d) && d >= -180 && d <= 180) s->lon = d;
     gs(j, "location_name", s->location_name, sizeof(s->location_name));

@@ -35,6 +35,12 @@ typedef struct {
     char admin_salt[17];
     char admin_hash[65];
 
+    /* installer mode: PIN unlocks wiring test and advanced setup; empty hash = off */
+    char inst_salt[17];
+    char inst_hash[65];
+
+    char lang[3];               /* OLED language: "en" or "hu" */
+
     double lat, lon;
     char location_name[48];
     int32_t utc_offset_s;       /* updated from Open-Meteo when tz_auto */
@@ -183,3 +189,13 @@ void temp_json(cJSON *sensors);
 bool board_temp_pin_ok(int pin);
 cJSON *board_temp_pins_json(void);
 void factory_reset(void);
+
+/* Installer wiring test: drive one output directly (lock held).
+ * seconds = 0 stops. Returns 0, -1 invalid output, -2 watering in progress, -3 not on an extender. */
+#define TEST_MAX_S 600
+int app_test_output(uint8_t output, uint32_t seconds);
+void app_test_tick(void);           /* engine task, lock held */
+cJSON *app_test_json(void);         /* NULL when no test is running (lock held) */
+
+/* OLED text in the display language: TR("Stop", "Leállítás") */
+#define TR(en, hu) (g_set.lang[0] == 'h' ? (hu) : (en))
