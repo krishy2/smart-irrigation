@@ -5,6 +5,10 @@
  *   Button 1..4: GPIO0, GPIO9, GPIO10, GPIO14 (active low)
  *   LED: GPIO13 (active low)
  *
+ * Free GPIOs for a DS18B20 (Sonoff 4CH / 4CH Pro, ESP8285): GPIO2 (boot strap pin, the
+ * sensor's pull-up keeps it high as required), GPIO3 (RX) and GPIO1 (TX) on the programming
+ * header. Relay, button, LED and flash pins (6..11) are never offered.
+ *
  * Safety:
  * - preinit() drives all relays low before anything else runs (valves off on boot).
  * - Every relay has a hardware runtime cap enforced here, independent of the engine.
@@ -15,6 +19,29 @@
 static const uint8_t RELAY[N_OUTPUTS] = { 12, 5, 4, 15 };
 static const uint8_t BUTTON[4] = { 0, 9, 10, 14 };
 #define LED_PIN 13
+
+/* DS18B20 candidates, in UI order. note: what using the pin costs. */
+static const struct { uint8_t gpio; const char *note; } TEMP_PINS[] = {
+    { 2, nullptr }, { 3, "rx" }, { 1, "tx" },
+};
+
+bool board_temp_pin_ok(int pin)
+{
+    for (const auto &p : TEMP_PINS) if (p.gpio == pin) return true;
+    return false;
+}
+
+cJSON *board_temp_pins_json()
+{
+    cJSON *a = cJSON_CreateArray();
+    for (const auto &p : TEMP_PINS) {
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddNumberToObject(x, "gpio", p.gpio);
+        if (p.note) cJSON_AddStringToObject(x, "note", p.note);
+        cJSON_AddItemToArray(a, x);
+    }
+    return a;
+}
 
 static bool s_on[N_OUTPUTS];
 static uint32_t s_on_since[N_OUTPUTS];     /* millis() */

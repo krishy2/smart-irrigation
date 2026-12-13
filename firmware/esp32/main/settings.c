@@ -69,6 +69,7 @@ void settings_defaults(app_settings_t *s)
     s->mqtt_ha_discovery = true;
     snprintf(s->mqtt_base, sizeof(s->mqtt_base), "evapo/%02x%02x%02x", mac[3], mac[4], mac[5]);
     s->manual_default_min = 10;
+    s->temp_pin = -1;
 }
 
 #define S(k, f) cJSON_AddStringToObject(j, k, s->f)
@@ -94,6 +95,8 @@ cJSON *settings_to_json(const app_settings_t *s, bool secrets)
     S("mqtt_base", mqtt_base);
     B("mqtt_ha_discovery", mqtt_ha_discovery);
     N("manual_default_min", manual_default_min);
+    N("temp_pin", temp_pin);
+    N("temp_offset", temp_offset);
     cJSON *t = cJSON_AddArrayToObject(j, "tokens");
     for (int i = 0; i < MAX_TOKENS; i++) {
         if (!s->tokens[i].name[0]) continue;
@@ -155,6 +158,8 @@ void settings_from_json(const cJSON *j, app_settings_t *s)
     gs(j, "mqtt_base", s->mqtt_base, sizeof(s->mqtt_base));
     gb(j, "mqtt_ha_discovery", &s->mqtt_ha_discovery);
     if (gn(j, "manual_default_min", &d) && d >= 1 && d <= 240) s->manual_default_min = (uint16_t)d;
+    if (gn(j, "temp_pin", &d)) s->temp_pin = board_temp_pin_ok((int)d) ? (int8_t)d : -1;
+    if (gn(j, "temp_offset", &d) && d >= -10 && d <= 10) s->temp_offset = (float)d;
     const cJSON *t = cJSON_GetObjectItemCaseSensitive(j, "tokens");
     if (cJSON_IsArray(t)) {
         const cJSON *x;

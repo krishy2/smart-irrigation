@@ -48,14 +48,14 @@ Flash layout `1M64`: sketch area 0x0–0xEB000 (940 KB), LittleFS 64 KB (0xEB000
 
 | Image | .bin | .bin.gz |
 |---|---|---|
-| `evapo.bin` (full) | 426.2 KB | 317.6 KB |
+| `evapo.bin` (full) | 428.9 KB | 319.4 KB |
 | `evapo-minimal.bin` | 310.0 KB | 225.3 KB |
 
 | OTA path | Fits | Free after |
 |---|---|---|
-| full → full `.bin` (one step) | yes | 84 KB |
-| full → full `.bin.gz` (one step) | yes | 192 KB |
-| full → minimal → full (two step) | yes | 200 KB |
+| full → full `.bin` (one step) | yes | 76 KB |
+| full → full `.bin.gz` (one step) | yes | 188 KB |
+| full → minimal → full (two step) | yes | 196 KB |
 | Largest full image the two-step path allows | | 628 KB |
 
 RAM: static 45.1 KB of 80 KB (minimal 29.1 KB). IRAM 60.9 / 64 KB (92%, mostly the core and SDK). Free heap at runtime not measured yet.
@@ -72,7 +72,7 @@ OTA on the ESP8266 is copy-based: the new image is staged in the free space afte
 Tasmota accepts our images through **Firmware Upgrade → Upgrade by file upload**: same bootloader, it checks only the magic byte (0xE9, or 0x1F for gzip) and the flash size in the header (1 MB, DOUT). Checked against the Tasmota source; **not tried on a device**.
 
 1. In Tasmota, open **Information** and note **Free Program Space**.
-2. If it is **≥ 318 KB**, upload `evapo.bin.gz` directly. Tasmota 16.0.0 full (`tasmota.bin`, 651 KB) leaves about 348 KB on a 1 MB device, so this should work for a stock Tasmota.
+2. If it is **≥ 320 KB**, upload `evapo.bin.gz` directly. Tasmota 16.0.0 full (`tasmota.bin`, 651 KB) leaves about 348 KB on a 1 MB device, so this should work for a stock Tasmota.
 3. Otherwise upload `evapo-minimal.bin.gz` (225 KB) first, then `evapo.bin.gz` from the page it shows. No `tasmota-minimal` needed.
 4. On its first boot the firmware gets Wi-Fi in this order:
    1. `local_config.h`, if you built with one;
@@ -92,8 +92,10 @@ How the import works: before a web upload Tasmota calls `SettingsSave(1)`, which
 | Relays 1–4 | 12, 5, 4, 15 |
 | Buttons 1–4 | 0, 9, 10, 14 |
 | LED (blue, active low) | 13 |
+| DS18B20 garden temperature (optional) | 2, 3 (RX) or 1 (TX), chosen in Settings |
 
 - **Buttons:** short press starts zone *n* for the manual default time, or stops it. Button 1 held 10 s: access point for 15 min. Held 30 s: factory reset.
+- **DS18B20 (optional):** Settings → Garden temperature → pick the GPIO (default *None*). Wire DQ to the pin with a 4.7 kΩ pull-up to 3.3 V, VDD to 3.3 V, GND to GND (parasite power also works). GPIO2 is the best choice: its boot-strap requirement (high at boot) is met by the pull-up. GPIO3/GPIO1 are the RX/TX pads of the programming header: choosing them turns off serial input / the serial log. Relay, button, LED and flash pins are never offered. Read every 15 s; the reading feeds the **freeze** skip rule (alongside the forecast low), and shows on Home, in `state.sensors.temp` and on `evapo/<id>/sensors`. One sensor per pin; DS18B20 only (not DS18S20). Not yet tested on hardware.
 - **LED:** fast blink = access point, slow blink = no Wi-Fi, short flash = MQTT enabled but not connected, on = OK.
 
 ## Safety

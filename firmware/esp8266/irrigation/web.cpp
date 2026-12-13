@@ -426,6 +426,10 @@ static void h_settings_put()
                         cJSON_GetObjectItem(j, "mqtt_user") || cJSON_GetObjectItem(j, "mqtt_pass") ||
                         cJSON_GetObjectItem(j, "mqtt_base");
     bool loc_changed = cJSON_GetObjectItem(j, "lat") || cJSON_GetObjectItem(j, "lon");
+    if (cJSON_GetObjectItem(j, "temp_pin") || cJSON_GetObjectItem(j, "temp_offset")) {
+        temp_start();
+        mqtt_changed = true;        /* reconnect: re-publishes the HA discovery for the sensor */
+    }
     cJSON_Delete(j);
     if (mqtt_changed) mqtt_restart();
     if (loc_changed) weather_refresh_now();

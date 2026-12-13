@@ -46,6 +46,8 @@ struct app_settings_t {
     char mqtt_base[48];
     bool mqtt_ha_discovery;
     uint16_t manual_default_min;
+    int8_t temp_pin;            /* DS18B20 GPIO, -1 = none */
+    float temp_offset;          /* calibration, C */
     api_token_t tokens[MAX_TOKENS];
 };
 
@@ -111,6 +113,13 @@ void board_init();
 void board_loop();                  /* buttons, LED, hardware runtime cap */
 void board_set_output(uint8_t idx, bool on);
 void board_all_off();
+bool board_temp_pin_ok(int pin);    /* free GPIO usable for the DS18B20 */
+cJSON *board_temp_pins_json();
+
+/* temp.cpp: DS18B20 garden temperature */
+void temp_start();                  /* (re)apply g_set.temp_pin */
+void temp_loop();
+void temp_json(cJSON *sensors);
 
 /* net.cpp */
 void net_start();

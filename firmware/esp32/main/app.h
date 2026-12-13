@@ -50,6 +50,8 @@ typedef struct {
     bool mqtt_ha_discovery;
 
     uint16_t manual_default_min;
+    int8_t temp_pin;            /* DS18B20 GPIO, -1 = none */
+    float temp_offset;          /* calibration, C */
     api_token_t tokens[MAX_TOKENS];
 } app_settings_t;
 
@@ -151,4 +153,10 @@ void mqtt_config_dirty(void);
 void weather_start(void);
 void weather_refresh_now(void);
 void display_start(void);
+
+/* temp.c: DS18B20 garden temperature on a GPIO from CONFIG_IRR_TEMP_GPIOS */
+void temp_start(void);
+void temp_json(cJSON *sensors);
+bool board_temp_pin_ok(int pin);
+cJSON *board_temp_pins_json(void);
 void factory_reset(void);

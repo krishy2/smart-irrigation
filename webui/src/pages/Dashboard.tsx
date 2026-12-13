@@ -128,6 +128,12 @@ export function Dashboard() {
             <h3>{t('Weather')}</h3>
             {weather?.valid && <small>{t('Open-Meteo · {0} min ago', Math.round((Date.now() / 1000 - weather.fetched) / 60))}</small>}
           </div>
+          {state.sensors.temp !== undefined && (
+            <div class="row">
+              <small>{t('🌡 Garden now:')}</small>
+              <b>{state.sensors.temp !== null ? `${state.sensors.temp.toFixed(1)} °C` : state.sensors.temp_error ? t('sensor not found') : '…'}</b>
+            </div>
+          )}
           {weather?.valid && weather.days ? (
             <>
               <div class="wx">

@@ -122,12 +122,18 @@ static void ha_discovery(void)
         { "sensor", "et0", "ET0 today", "{{ value_json.et0 }}", "mm", "weather" },
         { "sensor", "factor", "Weather adjustment", "{{ value_json.factor }}", "%", "weather" },
         { "sensor", "next", "Next run", "{{ value_json.next_run.at if value_json.next_run else 'none' }}", NULL, "state" },
+        { "sensor", "temp", "Garden temperature", "{{ value_json.temp }}", "\u00b0C", "sensors" },
         { "binary_sensor", "rain", "Rain sensor", "{{ 'ON' if value_json.rain else 'OFF' }}", NULL, "sensors" },
         { "binary_sensor", "dormant", "Winter shutdown", "{{ 'ON' if value_json.season.dormant else 'OFF' }}", NULL, "state" },
     };
     for (size_t i = 0; i < sizeof(S) / sizeof(S[0]); i++) {
-        cJSON *c = cJSON_CreateObject();
         snprintf(uid, sizeof(uid), "%s_%s", id, S[i].key);
+        if (strcmp(S[i].key, "temp") == 0 && g_set.temp_pin < 0) {     /* no sensor: remove the entity */
+            snprintf(topic, sizeof(topic), "homeassistant/%s/%s/config", S[i].comp, uid);
+            esp_mqtt_client_enqueue(s_cli, topic, "", 0, 1, true, true);
+            continue;
+        }
+        cJSON *c = cJSON_CreateObject();
         cJSON_AddStringToObject(c, "name", S[i].name);
         cJSON_AddStringToObject(c, "unique_id", uid);
         snprintf(topic, sizeof(topic), "%s/%s", s_base, S[i].src);
@@ -135,6 +141,7 @@ static void ha_discovery(void)
         cJSON_AddStringToObject(c, "value_template", S[i].tmpl);
         if (S[i].unit) cJSON_AddStringToObject(c, "unit_of_measurement", S[i].unit);
         if (strcmp(S[i].key, "rain") == 0) cJSON_AddStringToObject(c, "device_class", "moisture");
+        if (strcmp(S[i].key, "temp") == 0) cJSON_AddStringToObject(c, "device_class", "temperature");
         cJSON_AddItemToObject(c, "device", cJSON_Duplicate(dev, true));
         char *t = cJSON_PrintUnformatted(c);
         snprintf(topic, sizeof(topic), "homeassistant/%s/%s/config", S[i].comp, uid);

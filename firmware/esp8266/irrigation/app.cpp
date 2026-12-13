@@ -241,6 +241,7 @@ cJSON *app_state_json()
     cJSON *sens = cJSON_AddObjectToObject(j, "sensors");
     if (g_ext_rain.wet || g_cfg.skip.rain_sensor) cJSON_AddBoolToObject(sens, "rain", g_engine.sensors.rain_sensor_wet);
     else cJSON_AddNullToObject(sens, "rain");
+    temp_json(sens);
     if (g_engine.last_skip) {
         cJSON *ls = cJSON_AddObjectToObject(j, "last_skip");
         cJSON_AddStringToObject(ls, "reason", irr_skip_name(g_engine.last_skip));
@@ -302,6 +303,7 @@ cJSON *app_info_json()
     cJSON_AddStringToObject(j, "name", g_set.device_name);
     cJSON_AddBoolToObject(j, "provisioned", g_set.provisioned);
     cJSON_AddBoolToObject(j, "rain_input", false);
+    cJSON_AddItemToObject(j, "temp_pins", board_temp_pins_json());
     cJSON_AddNumberToObject(j, "uptime", (double)(micros64() / 1000000ULL));
     cJSON_AddNumberToObject(j, "free_heap", ESP.getFreeHeap());
     cJSON_AddNumberToObject(j, "api", IRR_API_VERSION);
@@ -372,6 +374,7 @@ void setup()
     irr_engine_init(&g_engine, &g_cfg, &hooks);
     irr_engine_set_latitude(&g_engine, g_set.loc.lat);
     load_runtime();
+    temp_start();
     Serial.printf("%u zones, %u programs, provisioned=%d, heap %u\n", g_cfg.n_zones, g_cfg.n_programs,
                   g_set.provisioned, ESP.getFreeHeap());
 
@@ -411,6 +414,7 @@ void loop()
     web_loop();
     mqtt_loop();
     weather_loop();
+    temp_loop();
 
     if (s_notify) {
         s_notify = false;

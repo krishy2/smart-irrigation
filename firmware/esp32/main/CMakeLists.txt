@@ -12,7 +12,7 @@ else()
 endif()
 
 idf_component_register(
-    SRCS main.c settings.c history.c board.c board_zoneflow.c net.c http.c mqtt.c weather.c display.c font5x7.c
+    SRCS main.c settings.c history.c board.c board_zoneflow.c net.c http.c mqtt.c weather.c display.c font5x7.c temp.c
     INCLUDE_DIRS "."
     REQUIRES core json nvs_flash esp_wifi esp_netif esp_event esp_http_server esp_http_client
              esp-tls mqtt app_update esp_timer esp_driver_gpio esp_driver_i2c esp_driver_gptimer

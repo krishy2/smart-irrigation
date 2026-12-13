@@ -150,14 +150,14 @@ export function seed(s: Scenario) {
 
   info = {
     model: 'IRR-8', board: 'ZoneFlow rev A', outputs: 9, fw: '0.1.0', build: 'Dec 12 2026', name: 'Garden controller',
-    provisioned: !s.setup, rain_input: true, uptime: 273840, free_heap: 182344,
+    provisioned: !s.setup, rain_input: true, temp_pins: [{ gpio: 5 }, { gpio: 6 }], uptime: 273840, free_heap: 182344,
     network: s.setup
       ? { connected: false, ssid: '', ip: '192.168.4.1', rssi: 0, ap: true, ap_ssid: 'Evapo-3F2A' }
       : { connected: true, ssid: 'HomeNet', ip: '192.168.1.48', rssi: -58, ap: false, ap_ssid: 'Evapo-3F2A' },
   };
   if (sonoff) {
     Object.assign(info, {
-      model: 'SONOFF-4CH', board: 'Sonoff 4CH R2 (ESP8285)', outputs: 4, name: 'Sonoff irrigation', rain_input: false, free_heap: 21480,
+      model: 'SONOFF-4CH', board: 'Sonoff 4CH R2 (ESP8285)', outputs: 4, name: 'Sonoff irrigation', rain_input: false, free_heap: 21480, temp_pins: [{ gpio: 2 }, { gpio: 3, note: 'rx' }, { gpio: 1, note: 'tx' }],
       caps: { ws: false, tokens: true, history: true, ota_two_step: true }, ota: { free: 528384, size: 430080, minimal: false },
     });
   }
@@ -166,7 +166,7 @@ export function seed(s: Scenario) {
     provisioned: !s.setup, device_name: info.name, wifi_ssid: s.setup ? '' : 'HomeNet', lat: 41.3874, lon: 2.1686,
     location_name: 'Demo garden', utc_offset: 3600, tz_auto: true, tz_name: 'Europe/Madrid', weather_enabled: true,
     mqtt_enabled: true, mqtt_uri: 'mqtt://192.168.1.10:1883', mqtt_user: 'irrigation', mqtt_base: 'evapo/a13f2a',
-    mqtt_ha_discovery: true, mqtt_pass_set: true, manual_default_min: 10,
+    mqtt_ha_discovery: true, mqtt_pass_set: true, manual_default_min: 10, temp_pin: sonoff ? 2 : 5, temp_offset: 0,
     tokens: [{ id: 0, name: 'Control4', scope: 1 }],
     irrigation: {
       master: sonoff ? { enabled: false, output: 255, lead: 2, lag: 5 } : { enabled: true, output: 8, lead: 2, lag: 5 },
@@ -181,7 +181,7 @@ export function seed(s: Scenario) {
     running: { phase: 'idle', zone: 0, program: 0, remaining: 0, queue_remaining: 0 },
     master_on: false, next_run: null,
     zones: zones.map((z) => ({ id: z.id, on: false, remaining: 0, deficit: [9.5, 11.2, 14.1, 6.0, 22.3, 12.8, 0, 9.0][z.id - 1] })),
-    sensors: { rain: info.rain_input ? false : null }, last_skip: null, time_valid: !s.setup, local_time: isoMin(today()),
+    sensors: { rain: info.rain_input ? false : null, temp: s.setup ? undefined : 14.6 }, last_skip: null, time_valid: !s.setup, local_time: isoMin(today()),
   };
 
   const now = Math.floor(clock / 1000);
@@ -442,6 +442,7 @@ export async function mockFetch(method: string, path: string, body?: any): Promi
   if (p === '/api/settings' && method === 'PUT') {
     merge(settings, clone(body));
     info.name = settings.device_name;
+    state.sensors.temp = (settings.temp_pin ?? -1) >= 0 ? Math.round((14.6 + (settings.temp_offset ?? 0)) * 10) / 10 : undefined;
     recompute();
     sync();
     return json(200, settings);
@@ -541,7 +542,7 @@ export function setSpeed(x: number) {
 }
 export function setRainSensor(wet: boolean) {
   if (state.sensors.rain === null) return;
-  state.sensors = { rain: wet };
+  state.sensors = { ...state.sensors, rain: wet };
   if (wet && settings.irrigation.skip.rain_sensor && curProgram && curSource === 'schedule') {
     skip(curProgram, 'rain_sensor');
     stopAll();

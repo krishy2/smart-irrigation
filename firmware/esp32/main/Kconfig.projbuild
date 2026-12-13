@@ -59,6 +59,15 @@ config IRR_BUTTON_GPIO
     default 39 if IRR_BOARD_ZONEFLOW_A
     default 0
 
+config IRR_TEMP_GPIOS
+    string "GPIOs offered for a DS18B20 garden temperature sensor (comma separated)"
+    default ""
+    help
+        Free GPIOs on this board that the web UI may offer for a DS18B20 (1-Wire, 4.7k pull-up
+        to 3.3 V). The user picks one (or none) in Settings. Empty = feature hidden. List only
+        pins that are free on the board: not relays, I2C, buttons, flash/PSRAM or strapping
+        pins that must not be pulled low at boot.
+
 config IRR_OLED
     bool "SSD1306/SH1106 128x64 OLED on I2C"
     default n if IRR_BOARD_ZONEFLOW_A

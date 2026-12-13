@@ -593,7 +593,8 @@ static esp_err_t h_settings_put(httpd_req_t *r)
     app_save_settings();
     bool mqtt_changed = old_mqtt != g_set.mqtt_enabled || strcmp(old_uri, g_set.mqtt_uri) != 0 ||
                         cJSON_GetObjectItem(j, "mqtt_user") || cJSON_GetObjectItem(j, "mqtt_pass") ||
-                        cJSON_GetObjectItem(j, "mqtt_base");
+                        cJSON_GetObjectItem(j, "mqtt_base") ||
+                        cJSON_GetObjectItem(j, "temp_pin");    /* re-publishes HA discovery */
     bool wifi_changed = strcmp(old_ssid, g_set.wifi_ssid) != 0 || cJSON_GetObjectItem(j, "wifi_pass");
     cJSON *out = settings_view();
     app_unlock();

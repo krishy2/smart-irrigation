@@ -37,6 +37,7 @@ Not yet ported from ZoneFlow: per-zone current sensing, zero-cross supervision, 
 ## Behaviour
 
 - First boot / no Wi-Fi for 5 min: opens AP `Evapo-XXXX` with a captive portal for the setup wizard. AP closes 60 s after joining Wi-Fi.
+- DS18B20 garden temperature (optional): the web UI offers the GPIOs in `CONFIG_IRR_TEMP_GPIOS` (menuconfig, per board; empty by default on every board because no board's free pins are confirmed yet, which hides the setting). Same behaviour and JSON as the Sonoff firmware: feeds the freeze rule, `sensors.temp` in state/MQTT, HA sensor.
 - Button: hold 10 s = AP mode, hold 30 s = factory reset.
 - Safety: every valve has a max runtime; the ZoneFlow keep-alive drops all outputs if the firmware stops ticking for 3 s.
 - OTA via web UI, with rollback if the new image does not confirm within 60 s.

@@ -6,7 +6,7 @@ import type { Settings } from '../types';
 import { dur } from '../util';
 
 export function SettingsPage() {
-  const { info } = useStore();
+  const { info, state } = useStore();
   const [s, setS] = useState<Settings | null>(null);
   const [dirty, setDirty] = useState<Partial<Settings>>({});
   const [newToken, setNewToken] = useState<string | null>(null);
@@ -123,7 +123,7 @@ export function SettingsPage() {
               <Num value={irr.skip.rain_forecast_prob} step={5} min={0} max={100} width={64} unit="%" onChange={(v) => setSkip({ rain_forecast_prob: v })} />
             </span>
           </Setting>
-          <Setting k={t('Freeze')} d={t('Skip if the low is ≤ {0} °C', irr.skip.freeze_c)}>
+          <Setting k={t('Freeze')} d={(s.temp_pin ?? -1) >= 0 ? t('Skip if the forecast low or the garden sensor is ≤ {0} °C', irr.skip.freeze_c) : t('Skip if the low is ≤ {0} °C', irr.skip.freeze_c)}>
             <span class="row" style="flex-wrap:nowrap"><Num value={irr.skip.freeze_c} step={0.5} width={64} unit="°C" onChange={(v) => setSkip({ freeze_c: v })} /><Toggle checked={irr.skip.freeze} onChange={(v) => setSkip({ freeze: v })} /></span>
           </Setting>
           <Setting k={t('Wind')} d={t('Skip if gusts ≥ {0} km/h', irr.skip.wind_kmh)}>
@@ -165,6 +165,30 @@ export function SettingsPage() {
             </Setting>
           )}
         </div>
+
+        {!!info.temp_pins?.length && (
+          <div class="card">
+            <h3>{t('Garden temperature')}</h3>
+            <Setting k={t('DS18B20 sensor')} d={t('Data pin, 4.7 kΩ pull-up to 3.3 V')}>
+              <select value={s.temp_pin ?? -1} onChange={(e) => set({ temp_pin: +(e.target as HTMLSelectElement).value })}>
+                <option value={-1}>{t('None')}</option>
+                {info.temp_pins.map((p) => (
+                  <option value={p.gpio}>{`GPIO${p.gpio}`}{p.note === 'rx' ? t(' (RX, serial input off)') : p.note === 'tx' ? t(' (TX, serial log off)') : ''}</option>
+                ))}
+              </select>
+            </Setting>
+            {(s.temp_pin ?? -1) >= 0 && (
+              <>
+                <Setting k={t('Reading')} d={t('Used by the freeze rule')}>
+                  <b>{state?.sensors.temp != null ? `${state.sensors.temp.toFixed(1)} °C` : state?.sensors.temp_error === 'crc' ? t('Read error') : state?.sensors.temp_error ? t('Sensor not found') : '…'}</b>
+                </Setting>
+                <Setting k={t('Calibration')} d={t('Added to the reading')}>
+                  <Num value={s.temp_offset ?? 0} step={0.1} min={-10} max={10} width={70} unit="°C" onChange={(v) => set({ temp_offset: v })} />
+                </Setting>
+              </>
+            )}
+          </div>
+        )}
 
         <div class="card">
           <h3>{t('Valves')}</h3>

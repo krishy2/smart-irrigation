@@ -112,4 +112,6 @@ Parameters: web UI Settings → Winter shutdown, or MQTT `cmd/config/system` (`d
 
 ### Local sensors
 
+**DS18B20 garden temperature** (implemented, Sonoff and ESP32): GPIO chosen in Settings (default none; ESP32 boards list their free pins in `CONFIG_IRR_TEMP_GPIOS`). Used only by the freeze skip rule: a scheduled run is skipped when the live reading or the forecast low is ≤ `freeze_c`. It is deliberately not used for the winter shutdown (7-day forecast Tmax/ET₀ stays the input there): a single sensor's daily max swings with sun exposure and placement, and the forecast already covers the season trend.
+
 BME280 (temp/humidity/pressure) is optional. Used for freeze check, local min/max, and display. It does not replace forecast ET₀ (one sensor in a shaded box is not accurate enough for ET). Pressure trend can be logged but is not used for decisions in v1.

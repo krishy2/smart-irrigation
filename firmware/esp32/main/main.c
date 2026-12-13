@@ -326,6 +326,7 @@ cJSON *app_state_json(void)
     } else {
         cJSON_AddNullToObject(sens, "rain");
     }
+    temp_json(sens);
     if (g_engine.last_skip) {
         cJSON *ls = cJSON_AddObjectToObject(j, "last_skip");
         cJSON_AddStringToObject(ls, "reason", irr_skip_name(g_engine.last_skip));
@@ -404,6 +405,7 @@ cJSON *app_info_json(void)
     cJSON_AddStringToObject(j, "name", g_set.device_name);
     cJSON_AddBoolToObject(j, "provisioned", g_set.provisioned);
     cJSON_AddBoolToObject(j, "rain_input", board_has_rain_input());
+    cJSON_AddItemToObject(j, "temp_pins", board_temp_pins_json());
     cJSON_AddNumberToObject(j, "uptime", (double)(esp_timer_get_time() / 1000000));
     cJSON_AddNumberToObject(j, "free_heap", esp_get_free_heap_size());
     cJSON *n = cJSON_AddObjectToObject(j, "network");
@@ -530,6 +532,7 @@ void app_main(void)
     mqtt_start();
     weather_start();
     display_start();
+    temp_start();
 
     xTaskCreate(publisher_task, "publisher", 6144, NULL, 4, &s_pub_task);
     xTaskCreate(engine_task, "engine", 6144, NULL, 6, NULL);

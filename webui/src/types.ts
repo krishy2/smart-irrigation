@@ -58,7 +58,8 @@ export interface State {
   master_on: boolean;
   next_run: { at: string; program: number } | null;
   zones: ZoneState[];
-  sensors: { rain: boolean | null };
+  /* temp: DS18B20 °C (absent = no sensor configured, null = no reading); temp_error: 'not_found' | 'crc' */
+  sensors: { rain: boolean | null; temp?: number | null; temp_error?: string };
   last_skip: { reason: string; program: number } | null;
   season?: { dormant: boolean; tmax7?: number; et07?: number };
   time_valid: boolean;
@@ -96,6 +97,8 @@ export interface Info {
   name: string;
   provisioned: boolean;
   rain_input: boolean;
+  /* GPIOs that may carry a DS18B20; note 'rx' / 'tx' = serial pin (absent or empty = not supported) */
+  temp_pins?: { gpio: number; note?: 'rx' | 'tx' }[];
   uptime: number;
   free_heap: number;
   network: { connected: boolean; ssid: string; ip: string; rssi: number; ap: boolean; ap_ssid: string };
@@ -151,6 +154,8 @@ export interface Settings {
   mqtt_ha_discovery: boolean;
   mqtt_pass_set: boolean;
   manual_default_min: number;
+  temp_pin?: number;       /* -1 = none */
+  temp_offset?: number;    /* °C */
   tokens: { id: number; name: string; scope: number }[];
   irrigation: Irrigation;
 }

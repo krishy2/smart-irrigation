@@ -30,7 +30,7 @@ The command and config handling is shared C code in [`core/src/api.c`](../core/s
 | `evapo/<id>/info` | `{ "model":"SONOFF-4CH", "fw":"0.1.0", "ip":"192.168.1.50", "zones":4, "outputs":4, "api":1, "limits":{ "zones":4, "programs":8, "steps":16, "starts":6, "payload":4096 } }` |
 | `evapo/<id>/state` | `{ "mode":"auto|off|rain_delay", "rain_delay_until":null, "running":{ "phase":"idle|lead|run|pause", "zone":3, "program":1, "remaining":312, "queue_remaining":900 }, "master_on":false, "next_run":{ "at":"2026-12-13T05:30", "program":1 }, "zones":[…], "sensors":{…}, "last_skip":null, "season":{ "dormant":false, "tmax7":24.3, "et07":4.8 }, "time_valid":true, "local_time":"2026-12-12T14:02" }` |
 | `evapo/<id>/zone/<n>/state` | `{ "id":3, "on":true, "remaining":312, "deficit":4.2 }` |
-| `evapo/<id>/sensors` | `{ "rain":false }` (`null` when no rain input is configured) |
+| `evapo/<id>/sensors` | `{ "rain":false, "temp":14.6 }`. `rain` is `null` when no rain input is configured. `temp` (°C, DS18B20 garden sensor) is absent when no sensor GPIO is set, `null` without a valid reading; then `temp_error` is `not_found` or `crc`. |
 | `evapo/<id>/weather` | `{ "et0":4.1, "rain_fc":0.0, "factor":92, "skip":null }` (`factor` in %) |
 
 ## Events (device → broker, not retained)
@@ -193,7 +193,7 @@ With `tz_auto` the UTC offset is taken from Open-Meteo for the location. Without
 
 ## Home Assistant discovery
 
-Optional (on by default). Publishes `homeassistant/…/config` for one `switch` per zone, sensors for ET₀ and weather factor, next run, a `binary_sensor` for the winter shutdown, the rain sensor (ESP32, when present) and a `button` for stop all.
+Optional (on by default). Publishes `homeassistant/…/config` for one `switch` per zone, sensors for ET₀ and weather factor, next run, a `binary_sensor` for the winter shutdown, the rain sensor (ESP32, when present), a `Garden temperature` sensor (when a DS18B20 GPIO is set; the entity is removed when it is set back to none) and a `button` for stop all.
 
 ## Security
 
