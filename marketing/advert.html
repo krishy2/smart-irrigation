@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evapo smart irrigation controller</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Inter", "Helvetica Neue", Arial, sans-serif; color: #10201e; width: 210mm; height: 297mm; overflow: hidden; }
+  .hero { background: linear-gradient(135deg, #0b4f4a 0%, #0f766e 60%, #14a394 100%); color: #fff; padding: 16mm 16mm 0 16mm; height: 140mm; position: relative; overflow: hidden; }
+  .brand { font-size: 13pt; letter-spacing: .35em; font-weight: 700; opacity: .9; }
+  h1 { font-size: 38pt; line-height: 1.05; font-weight: 800; margin-top: 8mm; width: 105mm; }
+  .sub { font-size: 13pt; line-height: 1.45; margin-top: 6mm; width: 100mm; opacity: .95; }
+  .pills { margin-top: 8mm; display: flex; gap: 3mm; flex-wrap: wrap; width: 110mm; }
+  .pill { border: 1px solid rgba(255,255,255,.55); border-radius: 20px; padding: 1.6mm 4mm; font-size: 9.5pt; font-weight: 600; }
+  .phone { position: absolute; right: 14mm; top: 14mm; width: 66mm; border-radius: 9mm; border: 2.2mm solid #0a2d2a; box-shadow: 0 10mm 20mm rgba(0,0,0,.35); overflow: hidden; background: #fff; height: 126mm; }
+  .phone img { width: 100%; display: block; }
+  .drop { position: absolute; left: -30mm; bottom: -40mm; width: 110mm; height: 110mm; border-radius: 50%; background: rgba(255,255,255,.06); }
+  .body { padding: 8mm 16mm 0 16mm; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6mm; }
+  .f h3 { font-size: 11.5pt; color: #0f766e; margin-bottom: 1.5mm; }
+  .f p { font-size: 9.3pt; line-height: 1.45; color: #2c3e3b; }
+  .ico { width: 9mm; height: 9mm; border-radius: 2.5mm; background: #e6f4f2; color: #0f766e; display: flex; align-items: center; justify-content: center; font-size: 13pt; margin-bottom: 2mm; }
+  .band { margin: 7mm 16mm 0 16mm; background: #e6f4f2; border-radius: 4mm; padding: 5mm 6mm; display: flex; justify-content: space-between; align-items: center; }
+  .band .t { font-size: 11pt; font-weight: 700; color: #0b4f4a; }
+  .band .s { font-size: 9pt; max-width: 85mm; color: #2c3e3b; margin-top: 1mm; }
+  .variants { display: flex; gap: 4mm; }
+  .v { background: #fff; border-radius: 3mm; padding: 2.5mm 4mm; text-align: center; min-width: 26mm; }
+  .v b { display: block; font-size: 15pt; color: #0f766e; }
+  .v span { font-size: 8pt; color: #4a5c59; }
+  .foot { position: absolute; bottom: 0; left: 0; right: 0; height: 22mm; background: #0b4f4a; color: #fff; padding: 0 16mm; display: flex; align-items: center; justify-content: space-between; }
+  .foot .cta { font-size: 13pt; font-weight: 700; }
+  .foot .ph { font-size: 9.5pt; opacity: .9; text-align: right; line-height: 1.5; }
+  .ph-box { background: rgba(255,255,255,.12); border: 1px dashed rgba(255,255,255,.5); padding: 0 2mm; border-radius: 1mm; }
+</style>
+</head>
+<body>
+  <section class="hero">
+    <div class="drop"></div>
+    <div class="brand">EVAPO</div>
+    <h1>Your garden, watered by the weather.</h1>
+    <p class="sub">Evapo checks the forecast every day and gives each zone exactly the water its plants and soil need. Less water, greener garden, no fiddling with timers.</p>
+    <div class="pills">
+      <span class="pill">Forecast-based watering</span>
+      <span class="pill">Works without internet</span>
+      <span class="pill">Leak shut-off</span>
+      <span class="pill">Control4 &amp; Home Assistant</span>
+    </div>
+    <div class="phone"><img src="../docs/screenshots/dashboard-phone.png" alt="Evapo app"></div>
+  </section>
+
+  <section class="body">
+    <div class="grid">
+      <div class="f"><div class="ico">☀</div><h3>Smart, not just scheduled</h3><p>Daily evapotranspiration (ET₀) from the local forecast, per-zone plant, soil and slope profiles. Skips for rain, frost and wind on its own.</p></div>
+      <div class="f"><div class="ico">💧</div><h3>Protects against leaks</h3><p>With the optional flow meter, Evapo spots a broken pipe or a valve stuck open, shuts the water off and tells you.</p></div>
+      <div class="f"><div class="ico">📱</div><h3>Simple from any phone</h3><p>Built-in web app, no account needed. Add it to your home screen. Water by zone with one tap, or set a quick run right on the device.</p></div>
+      <div class="f"><div class="ico">🏠</div><h3>Fits your smart home</h3><p>Native Control4 driver, Home Assistant auto-discovery and open MQTT. Remote access from anywhere through the Evapo cloud.</p></div>
+      <div class="f"><div class="ico">📶</div><h3>Keeps working offline</h3><p>Your garden doesn't stop when the internet does. Evapo keeps adjusting from the last forecast for up to 7 days.</p></div>
+      <div class="f"><div class="ico">🛠</div><h3>Made for installers</h3><p>QR-code setup, zone wiring test, PIN-locked installer settings, backup and clone to the next site.</p></div>
+    </div>
+  </section>
+
+  <div class="band">
+    <div>
+      <div class="t">One unit, one 24 VAC cable.</div>
+      <div class="s">Fits standard 24 VAC irrigation valves. Grows with your garden: link up to 3 extra units.</div>
+    </div>
+    <div class="variants">
+      <div class="v"><b>4</b><span>zones</span></div>
+      <div class="v"><b>8</b><span>zones</span></div>
+      <div class="v"><b>32</b><span>zones linked</span></div>
+    </div>
+  </div>
+
+  <footer class="foot">
+    <div class="cta">Ask your installer about Evapo.</div>
+    <div class="ph">
+      Price: <span class="ph-box">[PRICE]</span> &nbsp; Web: <span class="ph-box">[WEBSITE]</span><br>
+      Contact: <span class="ph-box">[PHONE / EMAIL]</span>
+    </div>
+  </footer>
+</body>
+</html>

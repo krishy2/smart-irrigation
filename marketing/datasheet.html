@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evapo technical data sheet</title>
+<style>
+  @page { size: A4; margin: 14mm 14mm 16mm 14mm; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Inter", "Helvetica Neue", Arial, sans-serif; color: #10201e; font-size: 8.2pt; line-height: 1.35; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2.5px solid #0f766e; padding-bottom: 3mm; margin-bottom: 4mm; }
+  .brand { font-size: 20pt; font-weight: 800; letter-spacing: .2em; color: #0f766e; }
+  .doc { text-align: right; font-size: 8pt; color: #4a5c59; }
+  .doc b { font-size: 11pt; color: #10201e; display: block; }
+  .intro { display: grid; grid-template-columns: 1fr 34mm; gap: 6mm; margin-bottom: 4mm; }
+  .intro p { font-size: 9.5pt; line-height: 1.5; }
+  .intro img { width: 34mm; border-radius: 3mm; border: 1px solid #d5e3e0; }
+  h2 { font-size: 10pt; color: #fff; background: #0f766e; padding: 1.3mm 3mm; border-radius: 1.5mm; margin: 3mm 0 1mm; break-after: avoid; }
+  table { width: 100%; border-collapse: collapse; break-inside: auto; }
+  tr { break-inside: avoid; }
+  td { padding: .9mm 2.5mm; border-bottom: 1px solid #e1ebe9; vertical-align: top; }
+  td:first-child { width: 47mm; color: #3c4f4c; font-weight: 600; }
+  tr:nth-child(even) td { background: #f5faf9; }
+  .tbd { background: #fff4d6; border: 1px dashed #d4a72c; border-radius: 1mm; padding: 0 1.5mm; color: #7a5a00; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; }
+  .note { margin-top: 4mm; font-size: 7.8pt; color: #4a5c59; border-top: 1px solid #d5e3e0; padding-top: 2mm; }
+  ul { padding-left: 4mm; } li { margin-bottom: .6mm; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">EVAPO</div>
+  <div class="doc"><b>Technical data sheet</b>Weather-aware irrigation controller · Rev. A draft · 2026-12</div>
+</header>
+
+<div class="intro">
+  <div>
+    <p>Evapo is a stand-alone Wi-Fi irrigation controller for 24 VAC solenoid valves. It computes each zone's water need daily from the forecast evapotranspiration (FAO-56 ET₀) and the zone's plant, soil and slope profile, and runs a full sequence editor locally. Cloud, Control4, Home Assistant and MQTT are optional integrations; the controller works without any of them.</p>
+    <p style="margin-top:2mm">Variants: <b>Evapo 4</b> (4 zones) and <b>Evapo 8</b> (8 zones), each with a master valve / pump output. A LAN-only firmware edition is also available for the Sonoff 4CH R2 relay board.</p>
+  </div>
+  <img src="../docs/screenshots/dashboard-phone.png" alt="Web app">
+</div>
+
+<h2>Hardware</h2>
+<table>
+  <tr><td>Processor</td><td>Espressif ESP32 family (ESP32-S3 or ESP32-C3), Wi-Fi 2.4 GHz 802.11 b/g/n</td></tr>
+  <tr><td>Zone outputs</td><td>4 or 8 zones + 1 master valve / pump-start output, triac-switched 24 VAC</td></tr>
+  <tr><td>Output rating</td><td><span class="tbd">[A per zone / A total, TBD after hardware test]</span></td></tr>
+  <tr><td>Power supply</td><td>24 VAC from the valve transformer (one cable powers unit and valves) <span class="tbd">[input range, consumption TBD]</span></td></tr>
+  <tr><td>Display and controls</td><td>0.96" OLED, 1 or 3 buttons: status, quick water, stop, QR codes for setup</td></tr>
+  <tr><td>Sensor inputs</td><td>Rain sensor (dry contact) · flow meter (pulse, calibration pulses/litre) · DS18B20 garden temperature</td></tr>
+  <tr><td>Fail-safe</td><td>Max runtime per valve; outputs off if firmware stops (hardware keep-alive on 8-zone board); extender outputs off after 10 s without link</td></tr>
+  <tr><td>Enclosure / mounting</td><td><span class="tbd">[indoor/outdoor, IP rating, dimensions, weight TBD]</span></td></tr>
+  <tr><td>Operating temperature</td><td><span class="tbd">[TBD]</span></td></tr>
+  <tr><td>Terminals</td><td>Screw terminals for valves, common, 24 VAC and sensors <span class="tbd">[wire gauge TBD]</span></td></tr>
+</table>
+
+<h2>Watering intelligence</h2>
+<table>
+  <tr><td>Weather data</td><td>Open-Meteo: 7 days past + 7 days forecast; ET₀, rain amount and probability, min/max temperature, wind. Location from map or phone GPS.</td></tr>
+  <tr><td>Adjustment modes</td><td>Fixed · weather % (ET₀ vs. local peak, with monthly %) · per-zone soil-water balance (deficit, MAD trigger)</td></tr>
+  <tr><td>Zone profiles</td><td>Plant: lawn, shrubs, trees, drip, vegetables, custom (Kc, root depth) · Soil: sand to clay · Slope: flat to steep · emitter rate and efficiency</td></tr>
+  <tr><td>Cycle and soak</td><td>Automatic from emitter rate vs. soil intake rate and slope, or set by hand</td></tr>
+  <tr><td>Skip rules</td><td>Forecast rain (mm + probability), past rain, rain sensor, freeze (forecast or garden sensor), wind, manual rain delay</td></tr>
+  <tr><td>Winter shutdown</td><td>Climate-based (7-day temperature and ET₀ with hysteresis) or date window, southern hemisphere aware</td></tr>
+  <tr><td>Water budget</td><td>Global 10-200 % slider on top of the weather adjustment</td></tr>
+  <tr><td>Offline operation</td><td>Keeps adjusting from the stored forecast for up to 7 days, then runs programmed times</td></tr>
+</table>
+
+<h2>Programs and sequence editor</h2>
+<table>
+  <tr><td>Start times</td><td>Several per program; fixed time or sunrise/sunset ± offset</td></tr>
+  <tr><td>Day rules</td><td>Weekdays, every N days, odd / even, optional season window</td></tr>
+  <tr><td>Sequence</td><td>Up to 32 steps per program (16 on Sonoff), any order, zone may repeat, delay between zones, master valve lead/lag</td></tr>
+  <tr><td>Overlap</td><td>Queue or skip when another program is running; timeline preview with weather applied</td></tr>
+  <tr><td>Manual</td><td>Run zone / program now, stop all, quick water from device buttons (1-120 min)</td></tr>
+</table>
+
+<h2>Flow monitoring (optional flow meter)</h2>
+<table>
+  <tr><td>Learning</td><td>Learns normal flow per zone (l/min)</td></tr>
+  <tr><td>Alerts</td><td>No flow (valve or supply fault) · leak with all valves closed (stop all) · high flow / broken pipe (stop all and lock schedules until cleared)</td></tr>
+  <tr><td>Usage report</td><td>Litres per zone, last 31 days and 13 months; measured or estimated</td></tr>
+</table>
+
+<h2>Connectivity and integrations</h2>
+<table>
+  <tr><td>Web app</td><td>Built into the device: dashboard, zones, programs, history, settings. Phone, tablet, PC; add to home screen. English and Hungarian.</td></tr>
+  <tr><td>Local access</td><td>http://evapo-&lt;id&gt;.local (mDNS) or IP address</td></tr>
+  <tr><td>First setup</td><td>Own Wi-Fi access point "Evapo-XXXX" with setup wizard, opened again if Wi-Fi is lost for 5 min; Wi-Fi join QR code on the OLED</td></tr>
+  <tr><td>MQTT</td><td>Full control and state over MQTT (topic root evapo/&lt;id&gt;), alert and skip events</td></tr>
+  <tr><td>Home Assistant</td><td>MQTT auto-discovery: zones, sensors, rain, winter state</td></tr>
+  <tr><td>Control4</td><td>DriverWorks driver over MQTT: zone control, programs, events, variables, embedded web UI</td></tr>
+  <tr><td>Remote access</td><td>Evapo cloud relay (MQTT over TLS, ESP32 only). Cloud backup, restore and clone to another unit.</td></tr>
+  <tr><td>Expansion</td><td>Master + up to 3 Evapo zone extenders (up to 32 zones), linked over the local network; optional built-in Wi-Fi repeater</td></tr>
+  <tr><td>Firmware updates</td><td>Over the air from the web app, automatic rollback if the new version fails to start</td></tr>
+</table>
+
+<h2>Installer features</h2>
+<table>
+  <tr><td>Installer mode</td><td>Optional 4-8 digit PIN locks wiring, zone outputs, firmware update and advanced settings from the client</td></tr>
+  <tr><td>Wiring test</td><td>Open each output for up to 10 min from the web app to check valves</td></tr>
+  <tr><td>Backup</td><td>Configuration export / import file, cloud backup; clone a configuration to a new unit</td></tr>
+</table>
+
+<h2>Security</h2>
+<table>
+  <tr><td>Device</td><td>Secure boot and flash encryption on production units (ESP32)</td></tr>
+  <tr><td>Access</td><td>Local login, API tokens, installer PIN; cloud link with TLS</td></tr>
+</table>
+
+<h2>Compliance and ordering</h2>
+<table>
+  <tr><td>Certifications</td><td><span class="tbd">[CE / RED / other: not yet certified]</span></td></tr>
+  <tr><td>Order codes</td><td><span class="tbd">[EVAPO-4-xx, EVAPO-8-xx, accessories: rain sensor, flow meter, temperature probe]</span></td></tr>
+  <tr><td>Warranty</td><td><span class="tbd">[TBD]</span></td></tr>
+  <tr><td>Contact</td><td><span class="tbd">[company, website, email, phone]</span></td></tr>
+</table>
+
+<p class="note">Draft. Specifications are from the firmware design; hardware values marked TBD are confirmed after hardware testing. Open-Meteo weather data under its applicable licence. Control4 and Home Assistant are trademarks of their owners.</p>
+</body>
+</html>
