@@ -273,7 +273,7 @@ def channel(s):
     res(s, "R1", "220R", (20 * G, 24 * G), ctrl, gate, rot=90)
     res(s, "R2", "1k", (30 * G, 34 * G), gate, trtn)
     q = s.part("Q1", "Triac_Thyristor:Z0103MN", at=(40 * G, 24 * G), value="Z0103MN",
-               footprint="Package_TO_SOT_SMD:SOT-223", lcsc="C163595")
+               footprint="Package_TO_SOT_SMD:SOT-223", lcsc="C256471")
     s.connect(gate, q["G"], stub=2 * G)
     s.connect(out, q.pins("A2"), stub=2 * G)
     s.connect(out, q["A4"], stub=2 * G)

@@ -154,7 +154,16 @@ def main(argv=None) -> int:
     ap.add_argument("--report")
     args = ap.parse_args(argv)
 
-    parts = {p["ref"]: p for p in json.loads(Path(args.placement).read_text(encoding="utf-8"))["parts"]}
+    model = json.loads(Path(args.placement).read_text(encoding="utf-8"))
+    parts = {p["ref"]: p for p in model["parts"]}
+    if str(model.get("frame", "")).startswith("y down"):
+        # The placement file is y up from the bottom-left corner (KiCad's position export at the drill
+        # origin); turn the board's pads into that frame. KiCad's rotation is counter-clockwise on screen
+        # in both frames, so it stays.
+        h = model["outline"][3] + model["outline"][1]
+        for part in parts.values():
+            for pad in part["pads"]:
+                pad["at"] = [pad["at"][0], h - pad["at"][1]]
     numbers: dict[str, str] = {}
     with open(args.bom, newline="", encoding="utf-8") as fh:
         for row in csv.DictReader(fh):

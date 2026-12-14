@@ -31,6 +31,19 @@
 # (Apache-2.0, plugins/transformations.csv, read 2026-11-10) and are not
 # checked against any part.
 footprint_regex,rotation,dx,dy,lcsc
+# Evapo rev A (2026-12-14): checked with hwflow.cplcheck against the EasyEDA library footprints.
+# ESP32-WROOM-32E-N4: library antenna to the left, origin 3.68 mm from KiCad's anchor towards the pad row
+^ESP32-WROOM-32E,270,0,-3.678,C701341
+# 1x04 socket and 1x06 header: library row along x with the origin in the middle of the row
+^PinSocket_1x04_P2.54mm_Vertical,270,0,-3.81,C2718488
+^PinHeader_1x06_P2.54mm_Vertical,270,0,-6.35,C492405
+# KF301 / KF350 terminal blocks: library origin in the middle of the pin row (KiCad: pin 1)
+^TerminalBlock_Phoenix_MKDS-1.5-2_1x02_P5.00mm,0,2.5,0,C474881
+^TerminalBlock_Phoenix_MKDS-1.5-3_1x03_P5.00mm,0,5.0,0,C474882
+^TerminalBlock_Phoenix_PT-1.5-2-3.5-H,0,1.75,0,C474892
+^TerminalBlock_Phoenix_PT-1.5-3-3.5-H,0,3.5,0,C474893
+# SD05 (SOD-323): library cathode on the other side
+^D_SOD-323,180,0,0,C502527
 # USBLC6-2SC6: library footprint SOT-23-6_..._BL, pin 1 at the bottom left
 ^SOT-23-6,270,0,0,C7519
 # TPS3701DDCR (U13, added with the over-voltage detector): the same library footprint, pin 1 at the bottom left

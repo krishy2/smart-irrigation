@@ -24,8 +24,10 @@ PCB order settings: 2 layers, 1.6 mm FR-4, 1 oz copper, HASL lead-free or ENIG, 
 Assembly: top side, "Standard" PCBA (the board has THT terminals and an ESP32 module).
 
 Before you confirm the order, in the JLCPCB preview:
-1. Check the rotation of every part (`../rules/jlcpcb-cpl-rotations.csv` corrects the known
-   ones; the triacs, PTCs, terminals, buttons and the buck regulator are new and unchecked).
+1. Placement: every placement was checked against JLCPCB's own library footprint for its LCSC
+   number (`make cpl-check`, report in `output/reports/placement-check.md`, picture in
+   `output/evapo-a-cpl-preview.png`): 132 of 132 land pad on pad, pin 1 on pin 1, cathode on
+   cathode. Still look at the preview: the terminal blocks' wire openings must face the board edge.
 2. Check that the THT terminal blocks and headers are in the THT assembly list, or remove
    them and solder by hand.
 3. Check stock: prices and stock were read from the jlcparts database on 2026-12-14.
@@ -64,6 +66,8 @@ Pin map in firmware: `firmware/esp32/main/board.c` (`IRR_BOARD_EVAPO_A`); build 
 
 ## Known risks for rev A
 
+- Triac: Z0103MN from WeEn (C256471) replaces ST Z0103MN5AA4 (C163595, out of stock at JLCPCB
+  on 2026-12-14); same part number and pinout (1 T1, 2 T2, 3 G, tab T2).
 - Footprints of the KF301/KF350 terminal blocks and the tactile buttons are generic ones,
   not checked against the maker's drawing (LCSC datasheets were not reachable).
 - Direct GPIO triac drive: 3.3 V through 220R gives ~10 mA gate current; Z0103MN needs

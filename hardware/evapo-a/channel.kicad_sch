@@ -1206,7 +1206,7 @@
 				)
 			)
 		)
-		(property "LCSC" "C163595"
+		(property "LCSC" "C256471"
 			(at 101.6 60.96 0)
 			(hide yes)
 			(show_name no)
