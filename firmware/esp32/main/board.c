@@ -13,7 +13,8 @@ static const char *TAG = "board";
 static i2c_master_bus_handle_t s_bus;
 
 /* ------------------------------------------------------------ GPIO relays */
-#if defined(CONFIG_IRR_BOARD_GENERIC_GPIO) || defined(CONFIG_IRR_BOARD_WAVESHARE_RELAY_6CH)
+#if defined(CONFIG_IRR_BOARD_GENERIC_GPIO) || defined(CONFIG_IRR_BOARD_WAVESHARE_RELAY_6CH) || \
+    defined(CONFIG_IRR_BOARD_EVAPO_A)
 
 #define MAX_GPIO_OUT 16
 static int s_pins[MAX_GPIO_OUT];
@@ -29,6 +30,24 @@ static void load_pins(void)
     s_n = 6;
     memcpy(s_pins, pins, sizeof(pins));
     s_active_high = true;
+}
+#elif defined(CONFIG_IRR_BOARD_EVAPO_A)
+/* Evapo rev A (hardware/evapo-a): Z0103MN triacs driven straight from the GPIO through
+ * 220R, positive gate current. Zones 1..8 = GPIO16, 17, 18, 19, 23, 25, 26, 27; master
+ * valve (MV terminal) = GPIO4, always the last output. The 4-zone build fits zones 1..4. */
+static board_info_t s_info = { "Evapo rev A", 0, 0, 0 };
+static void load_pins(void)
+{
+    static const int zones[] = { 16, 17, 18, 19, 23, 25, 26, 27 };
+    s_n = 0;
+    for (int i = 0; i < CONFIG_IRR_EVAPO_ZONES; i++) {
+        s_pins[s_n++] = zones[i];
+    }
+    s_pins[s_n++] = 4;
+    s_active_high = true;
+    s_info.n_outputs = s_n;
+    s_info.n_zones = CONFIG_IRR_EVAPO_ZONES;
+    s_info.master_output = s_n - 1;
 }
 #else
 static board_info_t s_info = { "Generic GPIO", 0, 0, BOARD_NO_MASTER };
@@ -56,6 +75,10 @@ static esp_err_t outputs_init(void)
         gpio_reset_pin(s_pins[i]);
         gpio_set_direction(s_pins[i], GPIO_MODE_OUTPUT);
         gpio_set_level(s_pins[i], s_active_high ? 0 : 1);
+#ifdef CONFIG_IRR_BOARD_EVAPO_A
+        /* ~8 mA of gate current: strongest drive so the pin stays near 3.3 V. */
+        gpio_set_drive_capability(s_pins[i], GPIO_DRIVE_CAP_3);
+#endif
     }
     return ESP_OK;
 }

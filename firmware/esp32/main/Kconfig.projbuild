@@ -10,6 +10,9 @@ choice IRR_BOARD
 config IRR_BOARD_ZONEFLOW_A
     bool "ZoneFlow rev A (TCA9539 opto-triac outputs, keep-alive fail-safe)"
     depends on IDF_TARGET_ESP32S3
+config IRR_BOARD_EVAPO_A
+    bool "Evapo rev A (ESP32-WROOM-32E, triacs on GPIOs, OLED, 3 buttons)"
+    depends on IDF_TARGET_ESP32
 config IRR_BOARD_GENERIC_GPIO
     bool "Generic: relays on GPIOs"
 config IRR_BOARD_WAVESHARE_RELAY_6CH
@@ -17,6 +20,12 @@ config IRR_BOARD_WAVESHARE_RELAY_6CH
 config IRR_BOARD_WAVESHARE_8DI_8RO
     bool "Waveshare ESP32-S3-ETH-8DI-8RO (TCA9554 relays)"
 endchoice
+
+config IRR_EVAPO_ZONES
+    int "Evapo rev A build: number of zones (8, or 4 for the 4-zone variant)"
+    depends on IRR_BOARD_EVAPO_A
+    range 4 8
+    default 8
 
 config IRR_RELAY_GPIOS
     string "Relay GPIOs (comma separated)"
@@ -36,18 +45,21 @@ config IRR_TCA9554_ADDR
 config IRR_I2C_SDA
     int "I2C SDA GPIO (OLED, sensors), -1 = none"
     default 8 if IRR_BOARD_ZONEFLOW_A
+    default 21 if IRR_BOARD_EVAPO_A
     default 42 if IRR_BOARD_WAVESHARE_8DI_8RO
     default -1
 
 config IRR_I2C_SCL
     int "I2C SCL GPIO, -1 = none"
     default 9 if IRR_BOARD_ZONEFLOW_A
+    default 22 if IRR_BOARD_EVAPO_A
     default 41 if IRR_BOARD_WAVESHARE_8DI_8RO
     default -1
 
 config IRR_RAIN_GPIO
     int "Rain sensor input GPIO, -1 = none"
     default 4 if IRR_BOARD_WAVESHARE_8DI_8RO || IRR_BOARD_ZONEFLOW_A
+    default 39 if IRR_BOARD_EVAPO_A
     default -1
 
 config IRR_RAIN_ACTIVE_LOW
@@ -61,6 +73,7 @@ config IRR_BUTTON_GPIO
 
 config IRR_BUTTON_NEXT_GPIO
     int "NEXT button GPIO (3-button layout), -1 = none"
+    default 13 if IRR_BOARD_EVAPO_A
     default -1
     help
         Optional. With NEXT (and PREV) buttons the setup button becomes OK; with the setup
@@ -68,10 +81,12 @@ config IRR_BUTTON_NEXT_GPIO
 
 config IRR_BUTTON_PREV_GPIO
     int "PREV button GPIO (3-button layout), -1 = none"
+    default 14 if IRR_BOARD_EVAPO_A
     default -1
 
 config IRR_TEMP_GPIOS
     string "GPIOs offered for a DS18B20 garden temperature sensor (comma separated)"
+    default "15" if IRR_BOARD_EVAPO_A
     default ""
     help
         Free GPIOs on this board that the web UI may offer for a DS18B20 (1-Wire, 4.7k pull-up
@@ -82,6 +97,7 @@ config IRR_TEMP_GPIOS
 config IRR_FLOW_GPIOS
     string "GPIOs offered for a flow meter pulse / contact input (comma separated)"
     default "5" if IRR_BOARD_ZONEFLOW_A
+    default "34" if IRR_BOARD_EVAPO_A
     default ""
     help
         Board inputs meant for a flow meter (ZoneFlow: the FLOW terminal, GPIO5). The DS18B20
@@ -90,6 +106,7 @@ config IRR_FLOW_GPIOS
 config IRR_SOIL_GPIOS
     string "ADC1 GPIOs offered for capacitive soil moisture probes (comma separated)"
     default "6" if IRR_BOARD_ZONEFLOW_A
+    default "32,33" if IRR_BOARD_EVAPO_A
     default ""
     help
         Analogue inputs (ADC1 only; ADC2 is unusable with Wi-Fi on) that the web UI may offer
@@ -99,6 +116,7 @@ config IRR_SOIL_GPIOS
 
 config IRR_SOIL_PWR_GPIO
     int "GPIO that switches the soil probe supply, -1 = always on"
+    default 5 if IRR_BOARD_EVAPO_A
     default -1
     help
         High = probe supply on. The firmware powers the probes only for each reading

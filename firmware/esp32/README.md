@@ -13,6 +13,7 @@ cd firmware/esp32
 idf.py set-target esp32s3 build flash monitor
 
 # Other boards: add the board defaults file
+idf.py -B build-evapo -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.evapo-a" set-target esp32 build
 idf.py -B build-c3 -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.c3-oled" set-target esp32c3 build
 idf.py -B build-ws -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.waveshare-8ch" set-target esp32s3 build
 ```
@@ -28,6 +29,7 @@ Note: the web UI is picked up at CMake configure time. After the first UI build,
 | Board | Target | Outputs | Status |
 |---|---|---|---|
 | ZoneFlow rev A (default) | ESP32-S3 | 8 zones + master, TCA9539, keep-alive fail-safe, PCF8563 RTC | Driver ported from ZoneFlow (Apache-2.0). Pin map taken from their design files. **Never run on hardware** (no board exists yet). |
+| Evapo rev A (our board, `hardware/evapo-a`) | ESP32 (WROOM-32E) | 8 zones + master (4-zone build: `CONFIG_IRR_EVAPO_ZONES=4`), direct triac gates, SSD1306 OLED socket, 3 buttons | Builds. Pins match the KiCad design. **No board built yet.** Load current sense (IO36) not used by the firmware yet. |
 | Generic GPIO relays (cost-down C3 + OLED) | ESP32-C3 | configurable list of relay GPIOs, SSD1306 OLED, 1 button | Builds. Pins are placeholders until the cost-down board is drawn. |
 | Waveshare ESP32-S3-Relay-6CH | ESP32-S3 | 6 relays | Pins from the Waveshare wiki, unverified. |
 | Waveshare ESP32-S3-ETH-8DI-8RO | ESP32-S3 | 8 relays via TCA9554 | Pins/address from the wiki, unverified. |

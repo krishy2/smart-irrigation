@@ -72,7 +72,7 @@ SIG terminal ──┬── 22k ──┬── ADC1 GPIO
 GND terminal ── GND
 ```
 
-- **ADC1 only.** ADC2 cannot be read while Wi-Fi is on. ESP32-C3: GPIO0–4. ESP32-S3: GPIO1–10.
+- **ADC1 only.** ADC2 cannot be read while Wi-Fi is on. ESP32: GPIO32–39. ESP32-C3: GPIO0–4. ESP32-S3: GPIO1–10.
 - **Divider** 22k/47k: the C3 ADC only measures up to ~2.5 V at 12 dB attenuation (S3: ~3.1 V).
   A 3.0 V probe output becomes 2.0 V. The calibration is done through the divider, so the
   firmware needs no ratio.
@@ -81,6 +81,9 @@ GND terminal ── GND
   switch feeds both inputs. GPIO low or floating at boot = off.
 - **Protection:** PTC on the supply (a cable short does not brown out the ESP32), TVS/ESD
   diodes on both terminal pins (long garden cables pick up ESD and nearby lightning).
+- Evapo rev A (classic ESP32, `hardware/evapo-a`): probes on IO32 and IO33 (ADC1), supply
+  switch on IO5 (AO3400 + AO3401 high-side, 50 mA PTC), 22k/47k dividers on the board.
+  ESP32 ADC at 12 dB reads up to ~2.45 V, so the divider is needed there too.
 - C3 + OLED reference pins (placeholders, like the relay pins, until the board is drawn):
   probes on GPIO0 and GPIO1, supply switch on GPIO7 (`sdkconfig.defaults.c3-oled`).
 - Added cost per board, rough estimate: under 0.5 USD for both inputs plus the terminal.

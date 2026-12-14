@@ -1,0 +1,6 @@
+(version 1)
+# The KF301 terminal modules interlock side by side at 5.0 mm pitch: their bodies touch
+# by design, so their courtyards may overlap.
+(rule "terminal modules interlock"
+  (constraint courtyard_clearance (min -2mm))
+  (condition "A.Reference == 'J?' && B.Reference == 'J?'"))

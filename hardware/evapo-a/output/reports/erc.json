@@ -1,0 +1,96 @@
+{
+    "$schema": "https://schemas.kicad.org/erc.v1.json",
+    "coordinate_units": "mm",
+    "date": "2026-12-14T00:00:00",
+    "ignored_checks": [
+        {
+            "description": "Global label only appears once in the schematic",
+            "key": "single_global_label"
+        },
+        {
+            "description": "Four connection points are joined together",
+            "key": "four_way_junction"
+        },
+        {
+            "description": "SPICE model issue",
+            "key": "simulation_model_issue"
+        },
+        {
+            "description": "Assigned footprint doesn't match footprint filters",
+            "key": "footprint_filter"
+        }
+    ],
+    "included_severities": [
+        "error",
+        "warning"
+    ],
+    "kicad_version": "10.0.9",
+    "sheets": [
+        {
+            "path": "/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6",
+            "violations": []
+        },
+        {
+            "path": "/POWER/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6/1fc797f8-e152-5134-b145-75fef3f3e404",
+            "violations": []
+        },
+        {
+            "path": "/MCU/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6/501dbfc1-934d-5950-9c32-dd59af309264",
+            "violations": []
+        },
+        {
+            "path": "/SENSORS/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6/d511aa15-9da7-5b4c-b764-f5c10dcd8b24",
+            "violations": []
+        },
+        {
+            "path": "/MV/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6/367f33ae-6958-544b-8996-4dc98fa4c976",
+            "violations": []
+        },
+        {
+            "path": "/Z1/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6/e2d4d602-f05f-5c83-9dfc-061bfd6f1bf9",
+            "violations": []
+        },
+        {
+            "path": "/Z2/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6/5ca94fa5-a2b9-5370-afb3-9ceba92e118e",
+            "violations": []
+        },
+        {
+            "path": "/Z3/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6/e9a2c9c8-037b-582c-88fb-26634818c7a5",
+            "violations": []
+        },
+        {
+            "path": "/Z4/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6/c7c84e35-4eec-55a4-ba69-36e8c4b2e523",
+            "violations": []
+        },
+        {
+            "path": "/Z5/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6/83ebffc5-150a-5619-842a-0461c895a72a",
+            "violations": []
+        },
+        {
+            "path": "/Z6/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6/476bf5f7-c399-5db3-90c1-5d54f086dd39",
+            "violations": []
+        },
+        {
+            "path": "/Z7/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6/8e8e69ac-ccc8-587b-83be-158388c1c8bc",
+            "violations": []
+        },
+        {
+            "path": "/Z8/",
+            "uuid_path": "/41d3be44-ea24-5cd0-abd7-9323051d01d6/45134822-4dcb-56c6-98ed-7025836d5242",
+            "violations": []
+        }
+    ],
+    "source": "evapo-a.kicad_sch"
+}

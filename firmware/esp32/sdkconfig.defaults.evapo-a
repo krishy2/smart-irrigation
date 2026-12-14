@@ -1,0 +1,6 @@
+# Evapo rev A board (hardware/evapo-a): plain ESP32 (ESP32-WROOM-32E-N4, 4 MB flash).
+# Build: idf.py -B build-evapo -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.evapo-a" set-target esp32 build
+# Pins come from the board choice (Kconfig.projbuild). 4-zone build: CONFIG_IRR_EVAPO_ZONES=4.
+CONFIG_IRR_BOARD_EVAPO_A=y
+CONFIG_IRR_EVAPO_ZONES=8
+CONFIG_IRR_OLED=y

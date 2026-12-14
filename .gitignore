@@ -14,3 +14,15 @@ dist/
 webui/dist-demo/
 webui/dist-sim/
 firmware/esp32/build-*/
+
+# Hardware flow (KiCad)
+hardware/.cache/
+*-backups/
+*.kicad_prl
+*.lck
+fp-info-cache
+_autosave-*
+.venv/
+__pycache__/
+.pytest_cache/
+firmware/esp32/build-*/
