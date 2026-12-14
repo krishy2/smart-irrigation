@@ -408,6 +408,11 @@ def build() -> Design:
     for i in range(4):
         r.part(f"H{i + 1}", "Mechanical:MountingHole", at=((16 + 10 * i) * G, 74 * G), value="M3",
                footprint="MountingHole:MountingHole_3.2mm_M3", in_bom=False)
+    for i in range(3):
+        r.part(f"H{i + 5}", "Mechanical:MountingHole", at=((16 + 10 * i) * G, 78 * G), value="M2",
+               footprint="MountingHole:MountingHole_2.2mm_M2", in_bom=False)
+    r.text("H5-H7: M2 standoffs (11 mm, nylon) for the 0.96 inch OLED module, 23.5 x 23.8 mm hole pattern.\nThe fourth corner is in the antenna keep-out of U2 and has no hole.",
+           (10 * G, 82 * G))
     r.text("Valve wiring: each valve between COM and its zone terminal. MV = master valve or pump-start relay.\n"
            "J1 terminal 2 is the circuit ground: the 24 VAC transformer secondary must not be earthed.",
            (10 * G, 36 * G))

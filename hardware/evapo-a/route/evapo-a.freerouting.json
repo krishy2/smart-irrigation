@@ -1,8 +1,8 @@
 {
- "autoroute_passes": 30,
+ "autoroute_passes": 28,
  "connections_to_route": 279,
  "freerouting_unrouted": 2,
  "freerouting_version": "2.5.0",
  "freerouting_violations": 0,
- "wall_seconds": 148.8
+ "wall_seconds": 129.1
 }

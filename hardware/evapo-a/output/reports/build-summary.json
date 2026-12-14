@@ -1,11 +1,11 @@
 {
  "board": {
   "copper_layers": 2,
-  "footprints": 136,
+  "footprints": 139,
   "smd": 119,
   "through_hole": 13,
-  "track_segments": 1215,
-  "vias": 134,
+  "track_segments": 1130,
+  "vias": 126,
   "zones": 3
  },
  "drc": {
@@ -21,49 +21,49 @@
   "AC24": {
    "class_clearance_mm": 0.4,
    "class_track_width_mm": 1.0,
-   "length_mm": 958.7,
+   "length_mm": 900.6,
    "routed_width_max_mm": 1.0,
-   "routed_width_min_mm": 0.75,
-   "segments": 310
+   "routed_width_min_mm": 0.5,
+   "segments": 314
   },
   "Default": {
    "class_clearance_mm": 0.2,
    "class_track_width_mm": 0.25,
-   "length_mm": 1963.3,
+   "length_mm": 1979.6,
    "routed_width_max_mm": 0.25,
-   "routed_width_min_mm": 0.125,
-   "segments": 625
+   "routed_width_min_mm": 0.15,
+   "segments": 530
   },
   "Power": {
    "class_clearance_mm": 0.25,
    "class_track_width_mm": 0.5,
-   "length_mm": 938.5,
+   "length_mm": 919.2,
    "routed_width_max_mm": 0.5,
-   "routed_width_min_mm": 0.3,
-   "segments": 280
+   "routed_width_min_mm": 0.375,
+   "segments": 286
   }
  },
  "project": "evapo-a",
  "routing": {
-  "autoroute_passes": 30,
+  "autoroute_passes": 28,
   "autorouted_items_taken_out": 0,
   "connections_to_route": 279,
   "dangling_stubs_removed": 2,
   "freerouting_unrouted": 2,
   "freerouting_version": "2.5.0",
   "freerouting_violations": 0,
-  "items_after_session_import": 1351,
+  "items_after_session_import": 1258,
   "patch_segments": 0,
   "pre_routed_items": 7,
-  "track_length_mm": 3860.5,
-  "track_segments": 1215,
+  "track_length_mm": 3799.4,
+  "track_segments": 1130,
   "unused_escape_items_removed": 0,
-  "vias": 134,
-  "wall_seconds": 148.8,
+  "vias": 126,
+  "wall_seconds": 129.1,
   "width_pass": {}
  },
  "schematic": {
   "nets": 74,
-  "parts": 136
+  "parts": 139
  }
 }
