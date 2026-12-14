@@ -943,6 +943,134 @@ static void test_backup(void)
     cJSON_Delete(b);
 }
 
+static void test_soil(void)
+{
+    irr_config_t c;
+    setup_cfg(&c);
+    c.zones[0].max_cycle_s = c.zones[1].max_cycle_s = 0;
+    irr_probe_cfg_t *pc = &c.probes[0];
+    CHECK_EQ(pc->dry_mv, 2600);
+    CHECK_EQ(pc->wet_mv, 1100);
+    CHECK(fabsf(irr_probe_pct(pc, 1850) - 50) < 0.01f);
+    CHECK(irr_probe_pct(pc, 2900) == 0);
+    CHECK(irr_probe_pct(pc, 900) == 100);
+    pc->zones = 1u << 0;                        /* zone 1 */
+    CHECK(irr_config_validate(&c, 4) == NULL);
+
+    reset_io();
+    irr_engine_t e;
+    irr_engine_init(&e, &c, &HOOKS);
+    CHECK_EQ(irr_soil_zone_level(&e, 1), IRR_MOIST_NONE);   /* no reading yet */
+
+    /* wet: zone 1 left out, zone 2 runs; deficit reset to 0 */
+    e.deficit[0] = 20;
+    irr_soil_update(&e, 0, 1100, 100);
+    CHECK_EQ(e.probes[0].status, IRR_PROBE_OK);
+    CHECK_EQ(irr_soil_zone_level(&e, 1), IRR_MOIST_WET);
+    CHECK_EQ(irr_soil_zone_level(&e, 2), IRR_MOIST_NONE);
+    CHECK(e.deficit[0] == 0);
+    uint8_t lv[IRR_MAX_ZONES];
+    irr_soil_levels(&e, lv);
+    irr_slot_t s[IRR_MAX_SLOTS];
+    uint16_t f;
+    uint8_t wet;
+    uint16_t n = irr_plan_program_soil(&c, &c.programs[0], NULL, e.deficit, lv, 6, true, s, IRR_MAX_SLOTS, &f, &wet);
+    CHECK_EQ(n, 1);
+    CHECK_EQ(s[0].zone, 2);
+    CHECK_EQ(wet, 1);
+    /* manual "run as programmed" ignores the probe */
+    n = irr_plan_program_soil(&c, &c.programs[0], NULL, e.deficit, lv, 6, false, s, IRR_MAX_SLOTS, &f, &wet);
+    CHECK_EQ(n, 2);
+
+    /* every zone wet: the scheduled run is skipped as soil_wet */
+    pc->zones = (1u << 0) | (1u << 1);
+    irr_soil_update(&e, 0, 1100, 100);
+    irr_now_t now = at(20000, 6, 0, 0, 100);
+    n_events = 0;
+    CHECK_EQ(irr_engine_run_program(&e, 1, IRR_SRC_SCHEDULE, true, &now), 1);
+    CHECK_EQ(count_events(IRR_EV_SKIP), 1);
+    CHECK_EQ(events[0].skip, IRR_SKIP_SOIL_WET);
+    CHECK(strcmp(irr_skip_name(IRR_SKIP_SOIL_WET), "soil_wet") == 0);
+
+    /* dry, water balance: the reading moves the deficit past the watering threshold */
+    c.programs[0].adjust = IRR_ADJUST_WATER_BALANCE;
+    irr_soil_update(&e, 0, 2600, 200);          /* 0 % */
+    CHECK_EQ(irr_soil_zone_level(&e, 1), IRR_MOIST_DRY);
+    CHECK(fabsf(e.deficit[0] - 70.0f / 35.0f * 12.5f) < 0.01f || e.deficit[0] == c.zones[0].taw);
+    irr_soil_levels(&e, lv);
+    n = irr_plan_program_soil(&c, &c.programs[0], NULL, e.deficit, lv, 6, true, s, IRR_MAX_SLOTS, &f, &wet);
+    CHECK_EQ(n, 2);
+    /* without correction a dry probe still forces at least the refill from the threshold */
+    pc->correct = false;
+    e.deficit[0] = e.deficit[1] = 0;
+    n = irr_plan_program_soil(&c, &c.programs[0], NULL, e.deficit, lv, 6, true, s, IRR_MAX_SLOTS, &f, &wet);
+    CHECK_EQ(n, 2);
+    CHECK_EQ(s[0].seconds, irr_bucket_runtime(&c.zones[0], c.zones[0].taw * c.zones[0].mad, 1200));
+    /* in between: the water balance decides (deficit 0 -> no water) */
+    irr_soil_update(&e, 0, 1850, 300);          /* 50 % */
+    CHECK_EQ(irr_soil_zone_level(&e, 1), IRR_MOIST_OK);
+    irr_soil_levels(&e, lv);
+    n = irr_plan_program_soil(&c, &c.programs[0], NULL, e.deficit, lv, 6, true, s, IRR_MAX_SLOTS, &f, &wet);
+    CHECK_EQ(n, 0);
+    CHECK_EQ(wet, 0);
+    pc->correct = true;
+    irr_soil_update(&e, 0, 1850, 300);          /* 50 % = (70-50)/35 * 12.5 mm */
+    CHECK(fabsf(e.deficit[0] - 20.0f / 35.0f * 12.5f) < 0.01f);
+
+    /* faults and stale readings fall back to the model */
+    e.deficit[0] = 7;
+    irr_soil_update(&e, 0, 20, 400);            /* cut wire / no supply */
+    CHECK_EQ(e.probes[0].status, IRR_PROBE_LOW);
+    CHECK_EQ(irr_soil_zone_level(&e, 1), IRR_MOIST_NONE);
+    CHECK(e.deficit[0] == 7);
+    irr_soil_update(&e, 0, 3290, 400);          /* pulled up to 3.3 V */
+    CHECK_EQ(e.probes[0].status, IRR_PROBE_HIGH);
+    irr_soil_update(&e, 0, 1850, 400);
+    irr_soil_tick(&e, 400 + IRR_PROBE_STALE_S);
+    CHECK_EQ(e.probes[0].status, IRR_PROBE_OK);
+    irr_soil_tick(&e, 401 + IRR_PROBE_STALE_S);
+    CHECK_EQ(e.probes[0].status, IRR_PROBE_STALE);
+    CHECK_EQ(irr_soil_zone_level(&e, 1), IRR_MOIST_NONE);
+    irr_soil_update(&e, 0, IRR_PROBE_NONE, 500);
+    CHECK_EQ(e.probes[0].status, IRR_PROBE_OFF);
+
+    /* second probe for zone 2 only; first assigned probe wins for zone 1 */
+    c.probes[1].zones = (1u << 1);
+    irr_soil_update(&e, 0, 1100, 600);
+    irr_soil_update(&e, 1, 2600, 600);
+    CHECK_EQ(irr_soil_zone_level(&e, 1), IRR_MOIST_WET);
+    CHECK_EQ(irr_soil_zone_level(&e, 2), IRR_MOIST_WET);  /* probe 0 still lists zone 2 and wins */
+    pc->zones = 1u << 0;
+    CHECK_EQ(irr_soil_zone_level(&e, 2), IRR_MOIST_DRY);
+
+    /* JSON round trip and state */
+    pc->zones = (1u << 0) | (1u << 2);
+    pc->dry_mv = 2450;
+    cJSON *j = irr_json_config(&c);
+    irr_config_t d;
+    setup_cfg(&d);
+    CHECK(irr_json_parse_config(j, &d) == NULL);
+    CHECK_EQ(d.probes[0].zones, 5);
+    CHECK_EQ(d.probes[0].dry_mv, 2450);
+    CHECK_EQ(d.probes[1].zones, 2);
+    cJSON_Delete(j);
+    cJSON *st = cJSON_CreateObject();
+    irr_json_soil_state(st, &e);
+    cJSON *p0 = cJSON_GetArrayItem(cJSON_GetObjectItem(st, "probes"), 0);
+    CHECK(strcmp(cJSON_GetObjectItem(p0, "status")->valuestring, "ok") == 0);
+    CHECK(strcmp(cJSON_GetObjectItem(p0, "level")->valuestring, "wet") == 0);
+    cJSON_Delete(st);
+
+    /* validation */
+    pc->dry_pct = 80;
+    CHECK(irr_config_validate(&c, 4) != NULL);
+    pc->dry_pct = 35;
+    pc->wet_mv = 2500;
+    CHECK(irr_config_validate(&c, 4) != NULL);
+    pc->wet_mv = 2900;                          /* probe that rises when wet is fine */
+    CHECK(irr_config_validate(&c, 4) == NULL);
+}
+
 int main(void)
 {
     test_calendar();
@@ -964,6 +1092,7 @@ int main(void)
     test_forecast();
     test_usage();
     test_backup();
+    test_soil();
     printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

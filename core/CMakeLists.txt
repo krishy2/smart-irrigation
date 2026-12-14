@@ -2,7 +2,7 @@
 # - Inside ESP-IDF it registers as a component (cJSON from IDF's `json` component).
 # - On a PC it builds a static library and the unit tests (cJSON fetched from GitHub).
 
-set(IRR_CORE_SRCS src/model.c src/weather.c src/engine.c src/json.c src/api.c src/flow.c src/forecast.c src/usage.c)
+set(IRR_CORE_SRCS src/model.c src/weather.c src/engine.c src/json.c src/api.c src/flow.c src/forecast.c src/usage.c src/soil.c)
 
 if(ESP_PLATFORM)
     idf_component_register(SRCS ${IRR_CORE_SRCS} INCLUDE_DIRS include REQUIRES json)

@@ -71,6 +71,7 @@ void settings_defaults(app_settings_t *s)
     s->manual_default_min = 10;
     s->temp_pin = -1;
     s->flow_pin = -1;
+    for (int i = 0; i < IRR_MAX_PROBES; i++) s->soil_pin[i] = -1;
     s->role = ROLE_CONTROLLER;
     strcpy(s->lang, "en");
     snprintf(s->rep_ssid, sizeof(s->rep_ssid), "Evapo-%02X%02X-Repeater", mac[4], mac[5]);
@@ -103,6 +104,8 @@ cJSON *settings_to_json(const app_settings_t *s, bool secrets)
     N("temp_pin", temp_pin);
     N("temp_offset", temp_offset);
     N("flow_pin", flow_pin);
+    cJSON *sp = cJSON_AddArrayToObject(j, "soil_pins");
+    for (int i = 0; i < IRR_MAX_PROBES; i++) cJSON_AddItemToArray(sp, cJSON_CreateNumber(s->soil_pin[i]));
     cJSON_AddStringToObject(j, "role", s->role == ROLE_EXTENDER ? "extender" : "controller");
     B("link_enabled", link_enabled);
     S("link_host", link_host);
@@ -191,6 +194,17 @@ void settings_from_json(const cJSON *j, app_settings_t *s)
     if (gn(j, "temp_offset", &d) && d >= -10 && d <= 10) s->temp_offset = (float)d;
     if (gn(j, "flow_pin", &d)) s->flow_pin = board_flow_pin_ok((int)d) ? (int8_t)d : -1;
     if (s->flow_pin >= 0 && s->flow_pin == s->temp_pin) s->flow_pin = -1;     /* one use per pin */
+    const cJSON *sp = cJSON_GetObjectItemCaseSensitive(j, "soil_pins");
+    if (cJSON_IsArray(sp)) {
+        for (int i = 0; i < IRR_MAX_PROBES; i++) {
+            const cJSON *x = cJSON_GetArrayItem(sp, i);
+            if (!cJSON_IsNumber(x)) continue;
+            int p = x->valueint;
+            bool ok = board_soil_pin_ok(p) && p != s->temp_pin && p != s->flow_pin;
+            for (int k = 0; k < i && ok; k++) ok = s->soil_pin[k] != p;       /* one probe per input */
+            s->soil_pin[i] = ok ? (int8_t)p : -1;
+        }
+    }
     const cJSON *x = cJSON_GetObjectItemCaseSensitive(j, "role");
     if (cJSON_IsString(x)) s->role = strcmp(x->valuestring, "extender") == 0 ? ROLE_EXTENDER : ROLE_CONTROLLER;
     gb(j, "link_enabled", &s->link_enabled);

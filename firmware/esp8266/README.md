@@ -95,6 +95,7 @@ How the import works: before a web upload Tasmota calls `SettingsSave(1)`, which
 | Buttons 1–4 | 0, 9, 10, 14 |
 | LED (blue, active low) | 13 |
 | DS18B20 garden temperature (optional) | 2, 3 (RX) or 1 (TX), chosen in Settings |
+| Soil moisture probe | not supported: the ADC pin (TOUT) is not on any header and its range is 0–1 V ([SOIL_PROBE.md](../../docs/SOIL_PROBE.md#sonoff-4ch-r2-esp8285)) |
 
 - **Buttons:** short press starts zone *n* for the manual default time, or stops it. Button 1 held 10 s: access point for 15 min. Held 30 s: factory reset.
 - **DS18B20 (optional):** Settings → Garden temperature → pick the GPIO (default *None*). Wire DQ to the pin with a 4.7 kΩ pull-up to 3.3 V, VDD to 3.3 V, GND to GND (parasite power also works). GPIO2 is the best choice: its boot-strap requirement (high at boot) is met by the pull-up. GPIO3/GPIO1 are the RX/TX pads of the programming header: choosing them turns off serial input / the serial log. Relay, button, LED and flash pins are never offered. Read every 15 s; the reading feeds the **freeze** skip rule (alongside the forecast low), and shows on Home, in `state.sensors.temp` and on `evapo/<id>/sensors`. One sensor per pin; DS18B20 only (not DS18S20). Not yet tested on hardware.

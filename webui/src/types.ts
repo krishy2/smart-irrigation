@@ -78,8 +78,28 @@ export interface State {
   /* null = no flow meter */
   flow?: { lpm: number; total_l: number; learned: number[] } | null;
   alert?: { type: 'no_flow' | 'leak' | 'high_flow'; zone: number; lpm: number; lockout: boolean } | null;
+  /* soil probe slots: status off = no input; pct/level only when ok */
+  probes?: ProbeState[];
   /* live = fresh forecast, last_known = offline, using the stored forecast, programmed = no forecast */
   plan?: { source: 'live' | 'last_known' | 'programmed'; fetched: number; days_left: number };
+}
+
+export interface ProbeState {
+  id: number;
+  status: 'off' | 'ok' | 'stale' | 'low' | 'high';
+  zones: number[];
+  mv: number | null;
+  pct: number | null;
+  level: 'dry' | 'ok' | 'wet' | null;
+}
+
+export interface ProbeCfg {
+  zones: number[];
+  dry_mv: number;
+  wet_mv: number;
+  dry_pct: number;
+  wet_pct: number;
+  correct: boolean;
 }
 
 export interface UsageRec {
@@ -149,6 +169,8 @@ export interface Info {
   temp_pins?: { gpio: number; note?: 'rx' | 'tx' }[];
   /* GPIOs usable for a flow meter */
   flow_pins?: { gpio: number; note?: 'rx' | 'tx' }[];
+  /* ADC inputs for soil moisture probes (ESP32); switched = probe supply switched per reading */
+  soil?: { pins: { gpio: number }[]; probes: number; switched: boolean };
   uptime: number;
   free_heap: number;
   network: { connected: boolean; ssid: string; ip: string; hostname?: string; rssi: number; ap: boolean; ap_ssid: string; repeater?: boolean; repeater_clients?: number };
@@ -189,6 +211,7 @@ export interface Irrigation {
   };
   dormancy: { mode: 'off' | 'climate' | 'dates'; tmax_c: number; et0_mm: number; margin_c: number; resume_days: number; from: string; to: string };
   flow: { enabled: boolean; pulses_per_l: number; leak_lpm: number; high_pct: number; low_pct: number; settle: number; alert_delay: number };
+  probes?: ProbeCfg[];
   budget_pct: number;
   max_zone_runtime: number;
   et0_reference: number;
@@ -218,6 +241,7 @@ export interface Settings {
   temp_pin?: number;       /* -1 = none */
   temp_offset?: number;    /* °C */
   flow_pin?: number;       /* -1 = none */
+  soil_pins?: number[];    /* per probe slot, -1 = none */
   role?: 'controller' | 'extender';
   link_enabled?: boolean;
   link_host?: string;

@@ -3,12 +3,14 @@ import { advanced, api, refresh, useStore } from '../api';
 import { Modal, Num, Setting, SignalBars, Toggle, toast } from '../components';
 import { LANGS, lang, setLang, t, type Lang } from '../i18n';
 import { InstallButton, installed } from '../install';
-import type { Settings } from '../types';
+import type { ProbeCfg, Settings } from '../types';
 import { dur } from '../util';
 import { LinkSettings } from './Link';
 
 export function SettingsPage() {
-  const { info, state, installer } = useStore();
+  const { info, state, installer, zones } = useStore();
+  const [live, setLive] = useState<(number | null)[] | null>(null);
+  const [reading, setReading] = useState(false);
   const [s, setS] = useState<Settings | null>(null);
   const [dirty, setDirty] = useState<Partial<Settings>>({});
   const [newToken, setNewToken] = useState<string | null>(null);
@@ -30,6 +32,19 @@ export function SettingsPage() {
   const setDm = (x: Partial<Settings['irrigation']['dormancy']>) => setIrr({ dormancy: { ...dm, ...x } });
   const fl = irr.flow;
   const setFl = (x: Partial<Settings['irrigation']['flow']>) => setIrr({ flow: { ...fl, ...x } });
+  const probes = irr.probes ?? [];
+  const soilPins = s.soil_pins ?? [];
+  const setProbe = (i: number, x: Partial<ProbeCfg>) => setIrr({ probes: probes.map((p, k) => (k === i ? { ...p, ...x } : p)) });
+  const setSoilPin = (i: number, gpio: number) => set({ soil_pins: soilPins.map((p, k) => (k === i ? gpio : p)) });
+  const readSoil = async () => {
+    setReading(true);
+    try {
+      setLive((await api<{ mv: (number | null)[] }>('POST', '/api/soil/read')).mv);
+    } catch (e: any) {
+      toast(e.message);
+    }
+    setReading(false);
+  };
 
   const save = async () => {
     try {
@@ -248,6 +263,81 @@ export function SettingsPage() {
                 <Num value={fl.alert_delay} min={5} max={3600} width={60} unit="s" onChange={(v) => setFl({ alert_delay: v })} />
               </span>
             </Setting>
+          </div>
+        )}
+
+        {!!info.soil?.pins.length && probes.length > 0 && (
+          <div class="card">
+            <h3>{t('Soil moisture')}</h3>
+            <p class="muted" style="margin-top:0">{t('Capacitive probe on an analogue input. Wet soil skips the zone, dry soil waters it, and the reading corrects the water balance. Without a valid reading the weather forecast decides alone.')}</p>
+            {probes.map((pc, i) => {
+              const pin = soilPins[i] ?? -1;
+              if (!adv && pin < 0) return null;
+              const ps = state?.probes?.[i];
+              const mv = live?.[i] ?? ps?.mv ?? null;
+              const used = soilPins.filter((g, k) => k !== i && g >= 0);
+              const statusText = !ps || ps.status === 'off' ? '…'
+                : ps.status === 'ok' ? `${ps.pct} % · ${ps.level === 'wet' ? t('wet') : ps.level === 'dry' ? t('dry') : t('ok')}`
+                : ps.status === 'low' ? t('No signal: check wiring and supply')
+                : ps.status === 'high' ? t('Reads too high: check wiring')
+                : t('No recent reading');
+              return (
+                <div class="probe" key={i}>
+                  {probes.length > 1 && <h4>{t('Probe {0}', i + 1)}</h4>}
+                  {adv && (
+                    <Setting k={t('Input')} d={info.soil!.switched ? t('Probe supply is switched on only while reading') : t('Analogue 0–3.3 V')}>
+                      <select value={pin} onChange={(e) => setSoilPin(i, +(e.target as HTMLSelectElement).value)}>
+                        <option value={-1}>{t('None')}</option>
+                        {info.soil!.pins.filter((p) => !used.includes(p.gpio) && p.gpio !== (s.temp_pin ?? -1) && p.gpio !== (s.flow_pin ?? -1)).map((p) => (
+                          <option value={p.gpio}>{`GPIO${p.gpio}`}</option>
+                        ))}
+                      </select>
+                    </Setting>
+                  )}
+                  {pin >= 0 && (
+                    <>
+                      <Setting k={t('Reading')} d={mv !== null ? `${mv} mV` : undefined}>
+                        <span class="row" style="flex-wrap:nowrap">
+                          <b class={ps?.status === 'low' || ps?.status === 'high' ? 'err' : ''}>{statusText}</b>
+                          <button class="btn sm" disabled={reading} onClick={readSoil}>{reading ? '…' : t('Read now')}</button>
+                        </span>
+                      </Setting>
+                      <Setting k={t('Zones')} d={t('Zones this probe stands for')}>
+                        <span class="chips">
+                          {(zones ?? []).map((z) => {
+                            const on = pc.zones.includes(z.id);
+                            return (
+                              <button class={`chip${on ? ' on' : ''}`} onClick={() => setProbe(i, { zones: on ? pc.zones.filter((x) => x !== z.id) : [...pc.zones, z.id].sort((a, b) => a - b) })}>{z.name}</button>
+                            );
+                          })}
+                        </span>
+                      </Setting>
+                      <Setting k={t('Calibration: dry (in air)')} d={t('Hold the probe in the air, read, then set')}>
+                        <span class="row" style="flex-wrap:nowrap">
+                          <Num value={pc.dry_mv} step={10} min={0} max={3300} width={84} unit="mV" onChange={(v) => setProbe(i, { dry_mv: v })} />
+                          <button class="btn sm" disabled={mv === null} onClick={() => mv !== null && setProbe(i, { dry_mv: mv })}>{t('Use reading')}</button>
+                        </span>
+                      </Setting>
+                      <Setting k={t('Calibration: wet (in water)')} d={t('Put the probe in water up to the line, read, then set')}>
+                        <span class="row" style="flex-wrap:nowrap">
+                          <Num value={pc.wet_mv} step={10} min={0} max={3300} width={84} unit="mV" onChange={(v) => setProbe(i, { wet_mv: v })} />
+                          <button class="btn sm" disabled={mv === null} onClick={() => mv !== null && setProbe(i, { wet_mv: mv })}>{t('Use reading')}</button>
+                        </span>
+                      </Setting>
+                      <Setting k={t('Water below / skip above')} d={t('At or below the first value the zone is watered, at or above the second it is skipped')}>
+                        <span class="row" style="flex-wrap:nowrap">
+                          <Num value={pc.dry_pct} step={5} min={0} max={95} width={60} unit="%" onChange={(v) => setProbe(i, { dry_pct: v })} />
+                          <Num value={pc.wet_pct} step={5} min={5} max={100} width={60} unit="%" onChange={(v) => setProbe(i, { wet_pct: v })} />
+                        </span>
+                      </Setting>
+                      <Setting k={t('Correct the water balance')} d={t('The reading replaces the estimated soil water of its zones')}>
+                        <Toggle checked={pc.correct} onChange={(v) => setProbe(i, { correct: v })} />
+                      </Setting>
+                    </>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 

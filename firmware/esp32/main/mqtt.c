@@ -60,7 +60,11 @@ void mqtt_publish_state(void)
             snprintf(sub, sizeof(sub), "zone/%d/state", cJSON_GetObjectItem(z, "id")->valueint);
             pub_json(sub, cJSON_Duplicate(z, true), true);
         }
-        pub_json("sensors", cJSON_Duplicate(cJSON_GetObjectItem(st, "sensors"), true), true);
+        cJSON *sens = cJSON_Duplicate(cJSON_GetObjectItem(st, "sensors"), true);
+        bool probes = false;
+        for (int i = 0; i < IRR_MAX_PROBES; i++) probes |= g_set.soil_pin[i] >= 0;
+        if (sens && probes) cJSON_AddItemToObject(sens, "probes", cJSON_Duplicate(cJSON_GetObjectItem(st, "probes"), true));
+        pub_json("sensors", sens, true);
         cJSON *wc = cJSON_CreateObject();
         const cJSON *days = cJSON_GetObjectItem(w, "days");
         const cJSON *today = cJSON_GetArrayItem(days, 1);
@@ -139,6 +143,32 @@ static void ha_discovery(void)
         cJSON_AddItemToObject(c, "device", cJSON_Duplicate(dev, true));
         char *t = cJSON_PrintUnformatted(c);
         snprintf(topic, sizeof(topic), "homeassistant/%s/%s/config", S[i].comp, uid);
+        esp_mqtt_client_enqueue(s_cli, topic, t, 0, 1, true, true);
+        cJSON_free(t);
+        cJSON_Delete(c);
+    }
+    /* Soil probes: one moisture sensor per probe slot, removed when no input is set */
+    for (int i = 0; i < IRR_MAX_PROBES; i++) {
+        snprintf(uid, sizeof(uid), "%s_soil%d", id, i + 1);
+        snprintf(topic, sizeof(topic), "homeassistant/sensor/%s/config", uid);
+        if (g_set.soil_pin[i] < 0 || g_set.role == ROLE_EXTENDER) {
+            esp_mqtt_client_enqueue(s_cli, topic, "", 0, 1, true, true);
+            continue;
+        }
+        cJSON *c = cJSON_CreateObject();
+        char name[24], tmpl[96], st[96];
+        snprintf(name, sizeof(name), "Soil moisture %d", i + 1);
+        cJSON_AddStringToObject(c, "name", name);
+        cJSON_AddStringToObject(c, "unique_id", uid);
+        snprintf(st, sizeof(st), "%s/sensors", s_base);
+        cJSON_AddStringToObject(c, "state_topic", st);
+        snprintf(tmpl, sizeof(tmpl), "{{ value_json.probes[%d].pct if value_json.probes is defined else none }}", i);
+        cJSON_AddStringToObject(c, "value_template", tmpl);
+        cJSON_AddStringToObject(c, "unit_of_measurement", "%");
+        cJSON_AddStringToObject(c, "device_class", "moisture");
+        cJSON_AddStringToObject(c, "state_class", "measurement");
+        cJSON_AddItemToObject(c, "device", cJSON_Duplicate(dev, true));
+        char *t = cJSON_PrintUnformatted(c);
         esp_mqtt_client_enqueue(s_cli, topic, t, 0, 1, true, true);
         cJSON_free(t);
         cJSON_Delete(c);

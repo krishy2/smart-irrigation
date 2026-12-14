@@ -140,6 +140,15 @@ void irr_config_defaults(irr_config_t *cfg, uint8_t n_zones)
     cfg->flow.low_pct = 30;
     cfg->flow.settle_s = 60;
     cfg->flow.alert_s = 30;
+    for (int i = 0; i < IRR_MAX_PROBES; i++) {
+        irr_probe_cfg_t *pc = &cfg->probes[i];
+        pc->zones = 0;
+        pc->dry_mv = 2600;      /* typical v1.2/v2.0 capacitive board at 3.3 V: ~2.6 V in air ... */
+        pc->wet_mv = 1100;      /* ... ~1.1 V in water. Calibrate every probe. */
+        pc->dry_pct = 35;
+        pc->wet_pct = 70;
+        pc->correct = true;
+    }
     cfg->budget_pct = 100;
     cfg->max_zone_runtime_s = 120 * 60;
     cfg->et0_reference = 6.0f;
@@ -211,6 +220,19 @@ const char *irr_config_validate(const irr_config_t *cfg, uint8_t n_outputs)
                               cfg->flow.leak_lpm < 0 || cfg->flow.settle_s > 600 || cfg->flow.alert_s < 5 ||
                               cfg->flow.alert_s > 3600)) {
         return "flow meter parameters out of range";
+    }
+    for (int i = 0; i < IRR_MAX_PROBES; i++) {
+        const irr_probe_cfg_t *pc = &cfg->probes[i];
+        int span = (int)pc->dry_mv - (int)pc->wet_mv;     /* either sign: some probes rise when wet */
+        if (pc->dry_mv > 3300 || pc->wet_mv > 3300) {
+            return "soil probe calibration out of range (0..3300 mV)";
+        }
+        if (span < 200 && span > -200) {
+            return "soil probe calibration: dry and wet readings must differ by at least 200 mV";
+        }
+        if (pc->wet_pct > 100 || pc->dry_pct >= pc->wet_pct) {
+            return "soil probe thresholds: dry must be below wet (0..100 %)";
+        }
     }
     if (cfg->dormancy.mode == IRR_DORMANT_DATES && (cfg->dormancy.from == 0 || cfg->dormancy.to == 0)) {
         return "dormancy dates missing";

@@ -341,6 +341,20 @@ static esp_err_t h_alerts_clear(httpd_req_t *r)
     return send_ok(r);
 }
 
+/* POST /api/soil/read: read the probes now (calibration). {"mv":[1830,null]} */
+static esp_err_t h_soil_read(httpd_req_t *r)
+{
+    if (!auth(r, SCOPE_CONTROL)) return ESP_OK;
+    int32_t mv[IRR_MAX_PROBES];
+    soil_read_now(mv);
+    cJSON *j = cJSON_CreateObject();
+    cJSON *a = cJSON_AddArrayToObject(j, "mv");
+    for (int i = 0; i < IRR_MAX_PROBES; i++) {
+        cJSON_AddItemToArray(a, mv[i] >= 0 ? cJSON_CreateNumber(mv[i]) : cJSON_CreateNull());
+    }
+    return send_json(r, "200 OK", j);
+}
+
 static esp_err_t h_usage(httpd_req_t *r)
 {
     if (!auth(r, SCOPE_READ)) return ESP_OK;
@@ -494,12 +508,15 @@ static cJSON *preview_json(const irr_program_t *p)
     irr_now_t n;
     app_now(&n);
     uint16_t factor = 100;
-    uint16_t cnt = irr_plan_program(&g_cfg, p, &g_engine.weather, g_engine.deficit, n.valid ? n.month : 0,
-                                    true, slots, IRR_MAX_SLOTS, &factor);
+    uint8_t soil[IRR_MAX_ZONES], wet = 0;
+    irr_soil_levels(&g_engine, soil);
+    uint16_t cnt = irr_plan_program_soil(&g_cfg, p, &g_engine.weather, g_engine.deficit, soil,
+                                         n.valid ? n.month : 0, true, slots, IRR_MAX_SLOTS, &factor, &wet);
     cJSON *j = cJSON_CreateObject();
     cJSON_AddNumberToObject(j, "factor", factor);
     irr_skip_t sk = irr_check_skip(&g_cfg.skip, &g_engine.weather, &g_engine.sensors);
     if (sk) cJSON_AddStringToObject(j, "skip", irr_skip_name(sk)); else cJSON_AddNullToObject(j, "skip");
+    cJSON_AddNumberToObject(j, "soil_skipped", wet);      /* zones left out: probe reads wet */
     cJSON *arr = cJSON_AddArrayToObject(j, "slots");
     uint32_t total = 0, water = 0;
     for (uint16_t i = 0; i < cnt; i++) {
@@ -650,7 +667,7 @@ static esp_err_t h_settings_put(httpd_req_t *r)
     if (!installer_ok(r)) {
         /* client (installer mode locked): advanced settings are ignored */
         static const char *const adv[] = { "mqtt_enabled", "mqtt_uri", "mqtt_user", "mqtt_pass", "mqtt_base",
-            "mqtt_ha_discovery", "temp_pin", "temp_offset", "role", "link_enabled", "link_host", "link_code",
+            "mqtt_ha_discovery", "temp_pin", "temp_offset", "soil_pins", "role", "link_enabled", "link_host", "link_code",
             "rep_enabled", "rep_ssid", "rep_pass" };
         for (size_t i = 0; i < sizeof(adv) / sizeof(adv[0]); i++) cJSON_DeleteItemFromObject(j, adv[i]);
         cJSON *ir = cJSON_GetObjectItem(j, "irrigation");
@@ -695,12 +712,16 @@ static esp_err_t h_settings_put(httpd_req_t *r)
     bool mqtt_changed = old_mqtt != g_set.mqtt_enabled || strcmp(old_uri, g_set.mqtt_uri) != 0 ||
                         cJSON_GetObjectItem(j, "mqtt_user") || cJSON_GetObjectItem(j, "mqtt_pass") ||
                         cJSON_GetObjectItem(j, "mqtt_base") ||
-                        cJSON_GetObjectItem(j, "temp_pin");    /* re-publishes HA discovery */
+                        cJSON_GetObjectItem(j, "temp_pin") ||    /* re-publishes HA discovery */
+                        cJSON_GetObjectItem(j, "soil_pins");
+    bool soil_changed = cJSON_GetObjectItem(j, "soil_pins") ||
+                        (irr && cJSON_GetObjectItem(irr, "probes"));
     bool wifi_changed = strcmp(old_ssid, g_set.wifi_ssid) != 0 || cJSON_GetObjectItem(j, "wifi_pass");
     cJSON *out = settings_view();
     app_unlock();
     cJSON_Delete(j);
     if (mqtt_changed) mqtt_restart();
+    if (soil_changed) soil_settings_changed();      /* read the probes again with the new pins/calibration */
     if (cJSON_GetObjectItem(out, "lat")) weather_refresh_now();
     if (link_changed && !role_changed) link_reconfigure();
     if (rep_changed) net_apply_repeater();
@@ -1173,6 +1194,7 @@ static const route_t ROUTES[] = {
     { "/api/budget", HTTP_POST, h_budget },
     { "/api/alerts/clear", HTTP_POST, h_alerts_clear },
     { "/api/usage", HTTP_GET, h_usage },
+    { "/api/soil/read", HTTP_POST, h_soil_read },
     { "/api/zones", HTTP_GET, h_zones_get },
     { "/api/zones", HTTP_PUT, h_zones_put },
     { "/api/zones/*", HTTP_PUT, h_zone_item },

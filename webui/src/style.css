@@ -233,3 +233,5 @@ input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 
 .err { color: var(--danger); font-size: 13px; }
 .toast { position: fixed; bottom: 84px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; z-index: 60; }
 .wizard .card.flush { padding: 0; }
+.probe + .probe { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.probe h4 { margin: 8px 0 2px; font-size: 14px; }

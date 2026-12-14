@@ -638,6 +638,7 @@ cJSON *app_info_json(void)
     cJSON_AddBoolToObject(j, "rain_input", board_has_rain_input());
     cJSON_AddItemToObject(j, "temp_pins", board_temp_pins_json());
     cJSON_AddItemToObject(j, "flow_pins", board_flow_pins_json());
+    cJSON_AddItemToObject(j, "soil", board_soil_json());
     cJSON_AddNumberToObject(j, "uptime", (double)(esp_timer_get_time() / 1000000));
     cJSON_AddNumberToObject(j, "free_heap", esp_get_free_heap_size());
     cJSON *n = cJSON_AddObjectToObject(j, "network");
@@ -784,6 +785,7 @@ void app_main(void)
     }
     display_start();
     temp_start();
+    if (g_set.role != ROLE_EXTENDER) soil_start();      /* extenders run no schedule */
 
     xTaskCreate(publisher_task, "publisher", 6144, NULL, 4, &s_pub_task);
     xTaskCreate(engine_task, "engine", 6144, NULL, 6, NULL);

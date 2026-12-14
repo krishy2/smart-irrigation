@@ -83,6 +83,32 @@ typedef struct {
     float learned[IRR_MAX_ZONES];   /* learned zone flow, l/min, indexed by zone id-1 */
 } irr_flow_t;
 
+/* Soil probe health. */
+typedef enum {
+    IRR_PROBE_OFF = 0,      /* no input configured */
+    IRR_PROBE_OK,
+    IRR_PROBE_STALE,        /* no reading for IRR_PROBE_STALE_S */
+    IRR_PROBE_LOW,          /* far below the wet calibration: open wire, no supply or shorted signal */
+    IRR_PROBE_HIGH,         /* far above the dry calibration: pull-up fitted, signal shorted to supply */
+} irr_probe_status_t;
+
+/* Soil level of a zone as seen by its probe. */
+typedef enum {
+    IRR_MOIST_NONE = 0,      /* no healthy probe: weather / water balance decide alone */
+    IRR_MOIST_DRY,           /* <= dry_pct: water */
+    IRR_MOIST_OK,            /* between the thresholds */
+    IRR_MOIST_WET,           /* >= wet_pct: skip */
+} irr_soil_level_t;
+
+#define IRR_PROBE_STALE_S 3600  /* a reading older than this is ignored (firmware reads every 10 min) */
+
+typedef struct {
+    irr_probe_status_t status;
+    uint16_t mv;            /* last raw reading */
+    float pct;              /* 0..100, valid when status == OK */
+    uint32_t at;            /* mono_s of the last reading */
+} irr_probe_t;
+
 typedef struct {
     irr_event_type_t type;
     uint8_t zone;
@@ -152,6 +178,7 @@ typedef struct {
     bool southern;                  /* southern hemisphere: shift date window by 6 months */
 
     irr_flow_t flow;
+    irr_probe_t probes[IRR_MAX_PROBES];
 } irr_engine_t;
 
 typedef struct {
@@ -215,6 +242,25 @@ void irr_flow_clear(irr_engine_t *e);
 float irr_flow_expected(const irr_engine_t *e, const irr_zone_t *z);
 const char *irr_alert_name(irr_alert_t a);
 
+/* Soil moisture probes (soil.c). */
+#define IRR_PROBE_NONE (-1)
+/* Feed a reading in mV (IRR_PROBE_NONE: input removed). With cfg.correct the deficit of the
+ * probe's zones is reset from the reading. */
+void irr_soil_update(irr_engine_t *e, uint8_t idx, int32_t mv, uint32_t mono_s);
+/* Marks readings older than IRR_PROBE_STALE_S as stale; call once a second or so. */
+void irr_soil_tick(irr_engine_t *e, uint32_t mono_s);
+/* Moisture in % from a raw reading (clamped 0..100). */
+float irr_probe_pct(const irr_probe_cfg_t *pc, uint16_t mv);
+/* Zone deficit (mm) that a moisture reading stands for: wet_pct = 0, dry_pct = taw * mad. */
+float irr_soil_deficit(const irr_zone_t *z, const irr_probe_cfg_t *pc, float pct);
+/* Index of the healthy probe for a zone, or -1. The first assigned probe wins. */
+int irr_soil_zone_probe(const irr_engine_t *e, uint8_t zone_id);
+irr_soil_level_t irr_soil_zone_level(const irr_engine_t *e, uint8_t zone_id);
+/* Fill levels[id-1] for every zone (IRR_MOIST_NONE where no healthy probe). */
+void irr_soil_levels(const irr_engine_t *e, uint8_t *levels);
+const char *irr_probe_status_name(irr_probe_status_t s);
+const char *irr_soil_level_name(irr_soil_level_t l);
+
 /* ---- Pure planning helpers (also used for UI preview) ---- */
 
 bool irr_program_runs_on(const irr_program_t *p, int32_t day, uint8_t month, uint8_t mday,
@@ -231,6 +277,14 @@ uint16_t irr_plan_program(const irr_config_t *cfg, const irr_program_t *p,
                           const irr_weather_t *w, const float *deficits, uint8_t month,
                           bool adjust, irr_slot_t *out, uint16_t max_out,
                           uint16_t *factor_pct);
+
+/* Same, with soil probe levels (irr_soil_levels; NULL = no probes). Only when adjust is true:
+ * WET zones are left out; DRY zones always get water (water balance: at least the refill
+ * from the watering threshold). *soil_skipped (may be NULL) = number of steps left out as wet. */
+uint16_t irr_plan_program_soil(const irr_config_t *cfg, const irr_program_t *p,
+                               const irr_weather_t *w, const float *deficits, const uint8_t *soil,
+                               uint8_t month, bool adjust, irr_slot_t *out, uint16_t max_out,
+                               uint16_t *factor_pct, uint8_t *soil_skipped);
 
 #ifdef __cplusplus
 }
