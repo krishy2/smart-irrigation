@@ -20,6 +20,7 @@ Status: firmware builds for ESP32 (ZoneFlow, Waveshare 8CH, C3 + OLED) and the S
 | [MQTT](docs/MQTT.md) | Topics, payloads, Home Assistant discovery |
 | [HTTP API](docs/HTTP_API.md) | REST + WebSocket |
 | [Control4](docs/CONTROL4.md) | DriverWorks driver over MQTT, WebView for the editor |
+| [Soil probe](docs/SOIL_PROBE.md) | Wired capacitive soil moisture probe: behaviour, input circuit, ZoneFlow AUX, cable |
 | [Remote access](docs/REMOTE_ACCESS.md) | Cloud relay vs VPN, recommendation |
 | [Security](docs/SECURITY.md) | Factory provisioning, setup/AP mode, secure boot, OTA |
 | [ESP8285 assessment](docs/ESP8285_ASSESSMENT.md) | What the ESP8285/Sonoff can and cannot do, measured sizes |

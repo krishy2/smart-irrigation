@@ -181,6 +181,15 @@ export function Dashboard() {
               <b>{state.sensors.temp !== null ? `${state.sensors.temp.toFixed(1)} °C` : state.sensors.temp_error ? t('sensor not found') : '…'}</b>
             </div>
           )}
+          {(state.probes ?? []).filter((p) => p.status !== 'off').map((p) => {
+            const cfgZones = (zones ?? []).filter((z) => p.zones.includes(z.id)).map((z) => z.name).join(', ');
+            return (
+              <div class="row">
+                <small>{t('🌱 Soil{0}:', cfgZones ? ` (${cfgZones})` : '')}</small>
+                <b>{p.status === 'ok' ? `${p.pct} % · ${p.level === 'wet' ? t('wet, skipping') : p.level === 'dry' ? t('dry') : t('ok')}` : t('probe fault, using the forecast')}</b>
+              </div>
+            );
+          })}
           {weather?.valid && weather.days ? (
             <>
               <div class="wx">

@@ -161,6 +161,7 @@ export function seed(s: Scenario) {
       ? { connected: false, ssid: '', ip: '192.168.4.1', hostname: 'evapo-a13f2a', rssi: 0, ap: true, ap_ssid: 'Evapo-3F2A' }
       : { connected: true, ssid: 'HomeNet', ip: '192.168.1.48', hostname: 'evapo-a13f2a', rssi: -58, ap: false, ap_ssid: 'Evapo-3F2A', repeater: false, repeater_clients: 0 },
     flow_pins: [{ gpio: 5 }, { gpio: 6 }],
+    soil: { pins: [{ gpio: 1 }, { gpio: 2 }], probes: 2, switched: true },
     caps: { link: true, repeater: true, flow: true, installer: true, oled: true }, installer_pin: false, role: 'controller',
     ext_outputs: [1, 2, 3, 4].map((i) => ({ output: 15 + i, label: `Shed · ${i}`, online: true })),
   };
@@ -177,6 +178,7 @@ export function seed(s: Scenario) {
     location_name: 'Demo garden', utc_offset: 3600, tz_auto: true, tz_name: 'Europe/Madrid', weather_enabled: true,
     mqtt_enabled: true, mqtt_uri: 'mqtt://192.168.1.10:1883', mqtt_user: 'irrigation', mqtt_base: 'evapo/a13f2a',
     mqtt_ha_discovery: true, mqtt_pass_set: true, manual_default_min: 10, lang: 'en', temp_pin: sonoff ? 2 : 6, temp_offset: 0, flow_pin: sonoff ? 3 : 5,
+    soil_pins: sonoff ? [-1, -1] : [1, -1],
     tokens: [{ id: 0, name: 'Control4', scope: 1 }],
     role: 'controller', link_enabled: !sonoff, link_host: '', link_code_set: true, rep_enabled: false, rep_ssid: 'Evapo-3F2A-Repeater', rep_pass_set: false,
     irrigation: {
@@ -184,6 +186,10 @@ export function seed(s: Scenario) {
       skip: { rain_sensor: true, rain_forecast_mm: 5, rain_forecast_prob: 60, rain_past_mm: 0, freeze: true, freeze_c: 2, wind: false, wind_kmh: 30 },
       dormancy: { mode: 'climate', tmax_c: 15, et0_mm: 1, margin_c: 3, resume_days: 3, from: '11-01', to: '02-28' },
       flow: { enabled: true, pulses_per_l: 450, leak_lpm: 0.5, high_pct: 150, low_pct: 30, settle: 60, alert_delay: 30 },
+      probes: [
+        { zones: [1], dry_mv: 2600, wet_mv: 1100, dry_pct: 35, wet_pct: 70, correct: true },
+        { zones: [], dry_mv: 2600, wet_mv: 1100, dry_pct: 35, wet_pct: 70, correct: true },
+      ],
       budget_pct: 100,
       max_zone_runtime: 7200, et0_reference: 6, max_adjust_pct: 200,
     },
@@ -195,7 +201,7 @@ export function seed(s: Scenario) {
     master_on: false, next_run: null,
     zones: zones.map((z) => ({ id: z.id, on: false, remaining: 0, deficit: [9.5, 11.2, 14.1, 6.0, 22.3, 12.8, 0, 9.0][z.id - 1] })),
     sensors: { rain: info.rain_input ? false : null, temp: s.setup ? undefined : 14.6 }, last_skip: null, time_valid: !s.setup, local_time: isoMin(today()),
-    budget_pct: 100, flow: null, alert: null,
+    budget_pct: 100, flow: null, alert: null, probes: [],
     plan: s.offline ? { source: 'last_known', fetched: Math.floor(clock / 1000) - 2 * 86400 - 3600, days_left: 4 } : { source: 'live', fetched: Math.floor(clock / 1000) - 1500, days_left: 6 },
   };
   if (s.offline) weather.fetched = state.plan!.fetched;
@@ -234,7 +240,21 @@ export function seed(s: Scenario) {
 
 /* ------------------------------------------------------------------ engine */
 
+/* Simulated probe voltages (mV): ~45 % moist on the default calibration. */
+const PROBE_MV = [1930, 2210];
+function mockProbes() {
+  const pins = settings.soil_pins ?? [];
+  state.probes = (settings.irrigation.probes ?? []).map((pc, i) => {
+    if ((pins[i] ?? -1) < 0 || !info.soil) return { id: i + 1, status: 'off' as const, zones: pc.zones, mv: null, pct: null, level: null };
+    const mv = PROBE_MV[i];
+    const pct = Math.round(Math.max(0, Math.min(100, ((pc.dry_mv - mv) / (pc.dry_mv - pc.wet_mv)) * 100)));
+    const level = pct >= pc.wet_pct ? ('wet' as const) : pct <= pc.dry_pct ? ('dry' as const) : ('ok' as const);
+    return { id: i + 1, status: 'ok' as const, zones: pc.zones, mv, pct, level };
+  });
+}
+
 function recompute() {
+  mockProbes();
   const ir = settings.irrigation;
   const days = weather.days ?? [];
   const t = days[1] ?? days[0];
@@ -592,6 +612,7 @@ export async function mockFetch(method: string, path: string, body?: any): Promi
     settings.irrigation.budget_pct = v;
     return ok();
   }
+  if (p === '/api/soil/read') return json(200, { mv: (settings.soil_pins ?? []).map((g, i) => (g >= 0 ? PROBE_MV[i] + Math.round(Math.random() * 20 - 10) : null)) });
   if (p === '/api/alerts/clear') { state.alert = null; return ok(); }
   if (p === '/api/usage') return json(200, usage());
   if (p === '/api/tokens' && method === 'POST') {

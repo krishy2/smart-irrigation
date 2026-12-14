@@ -42,7 +42,7 @@ cJSON *irr_json_system(const irr_config_t *cfg, uint16_t manual_default_min)
 {
     cJSON *full = irr_json_config(cfg);
     cJSON *j = cJSON_CreateObject();
-    static const char *const KEYS[] = { "master", "skip", "dormancy", "flow", "budget_pct", "max_zone_runtime", "et0_reference", "max_adjust_pct" };
+    static const char *const KEYS[] = { "master", "skip", "dormancy", "flow", "probes", "budget_pct", "max_zone_runtime", "et0_reference", "max_adjust_pct" };
     for (size_t i = 0; i < sizeof(KEYS) / sizeof(KEYS[0]); i++) {
         cJSON_AddItemToObject(j, KEYS[i], cJSON_DetachItemFromObjectCaseSensitive(full, KEYS[i]));
     }
@@ -65,7 +65,7 @@ const char *irr_json_parse_system(const cJSON *j, irr_config_t *cfg, uint16_t *m
     }
     /* Only pass the system keys to the config parser (never zones/programs). */
     cJSON *w = cJSON_CreateObject();
-    static const char *const KEYS[] = { "master", "skip", "dormancy", "flow", "budget_pct", "max_zone_runtime", "et0_reference", "max_adjust_pct" };
+    static const char *const KEYS[] = { "master", "skip", "dormancy", "flow", "probes", "budget_pct", "max_zone_runtime", "et0_reference", "max_adjust_pct" };
     for (size_t i = 0; i < sizeof(KEYS) / sizeof(KEYS[0]); i++) {
         cJSON *x = cJSON_GetObjectItemCaseSensitive(j, KEYS[i]);
         if (x) cJSON_AddItemReferenceToObject(w, KEYS[i], x);
@@ -126,6 +126,37 @@ cJSON *irr_json_event(const irr_event_t *ev)
     return e;
 }
 
+void irr_json_soil_state(cJSON *st, const irr_engine_t *e)
+{
+    const irr_config_t *cfg = e->cfg;
+    bool any = false;
+    for (int i = 0; i < IRR_MAX_PROBES; i++) any |= e->probes[i].status != IRR_PROBE_OFF;
+    if (!any) return;               /* no probe input configured: keep the state small (Sonoff) */
+    cJSON *a = cJSON_AddArrayToObject(st, "probes");
+    for (int i = 0; i < IRR_MAX_PROBES; i++) {
+        const irr_probe_t *p = &e->probes[i];
+        const irr_probe_cfg_t *pc = &cfg->probes[i];
+        cJSON *x = cJSON_CreateObject();
+        cJSON_AddNumberToObject(x, "id", i + 1);
+        cJSON_AddStringToObject(x, "status", irr_probe_status_name(p->status));
+        cJSON *zs = cJSON_AddArrayToObject(x, "zones");
+        for (int id = 1; id <= IRR_MAX_ZONES && id <= 32; id++) {
+            if (pc->zones & (1u << (id - 1))) cJSON_AddItemToArray(zs, cJSON_CreateNumber(id));
+        }
+        if (p->status != IRR_PROBE_OFF) cJSON_AddNumberToObject(x, "mv", p->mv);
+        else cJSON_AddNullToObject(x, "mv");
+        if (p->status == IRR_PROBE_OK) {
+            cJSON_AddNumberToObject(x, "pct", (int)(p->pct + 0.5f));
+            const char *lvl = p->pct >= pc->wet_pct ? "wet" : p->pct <= pc->dry_pct ? "dry" : "ok";
+            cJSON_AddStringToObject(x, "level", lvl);
+        } else {
+            cJSON_AddNullToObject(x, "pct");
+            cJSON_AddNullToObject(x, "level");
+        }
+        cJSON_AddItemToArray(a, x);
+    }
+}
+
 void irr_json_state_extras(cJSON *st, const irr_engine_t *e, const irr_plan_src_t *plan, bool flow_input)
 {
     const irr_config_t *cfg = e->cfg;
@@ -152,6 +183,7 @@ void irr_json_state_extras(cJSON *st, const irr_engine_t *e, const irr_plan_src_
     } else {
         cJSON_AddNullToObject(st, "alert");
     }
+    irr_json_soil_state(st, e);
     cJSON *p = cJSON_AddObjectToObject(st, "plan");
     const char *src = "programmed";            /* no usable forecast: programmed run times */
     if (plan->weather_enabled && plan->days_left >= 0) src = plan->live ? "live" : "last_known";

@@ -16,6 +16,7 @@ const char *irr_skip_name(irr_skip_t s)
     case IRR_SKIP_OVERLAP: return "overlap";
     case IRR_SKIP_DORMANT: return "season_off";
     case IRR_SKIP_FLOW_ALERT: return "flow_alert";
+    case IRR_SKIP_SOIL_WET: return "soil_wet";
     }
     return "unknown";
 }

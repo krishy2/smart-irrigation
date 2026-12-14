@@ -87,6 +87,24 @@ config IRR_FLOW_GPIOS
         Board inputs meant for a flow meter (ZoneFlow: the FLOW terminal, GPIO5). The DS18B20
         GPIOs (IRR_TEMP_GPIOS) are offered too. The user picks one (or none) in Settings.
 
+config IRR_SOIL_GPIOS
+    string "ADC1 GPIOs offered for capacitive soil moisture probes (comma separated)"
+    default "6" if IRR_BOARD_ZONEFLOW_A
+    default ""
+    help
+        Analogue inputs (ADC1 only; ADC2 is unusable with Wi-Fi on) that the web UI may offer
+        for soil probes. ZoneFlow: AUX terminal, GPIO6, only with pull-up R80 not fitted
+        (with R80 the input reads ~3.3 V and the probe shows a "high" fault).
+        Empty = feature hidden. See docs/SOIL_PROBE.md for the input circuit.
+
+config IRR_SOIL_PWR_GPIO
+    int "GPIO that switches the soil probe supply, -1 = always on"
+    default -1
+    help
+        High = probe supply on. The firmware powers the probes only for each reading
+        (every 10 min, ~0.6 s). ZoneFlow: -1, its switched 5 V sensor rail also feeds the
+        flow meter and stays on.
+
 config IRR_OLED
     bool "SSD1306/SH1106 128x64 OLED on I2C"
     default n if IRR_BOARD_ZONEFLOW_A

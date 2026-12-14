@@ -26,6 +26,7 @@ export const SKIP_TEXT: Record<string, string> = {
   overlap: t('Another program was running'),
   season_off: t('Winter shutdown'),
   flow_alert: t('Flow alert not cleared'),
+  soil_wet: t('Soil is wet (moisture probe)'),
 };
 
 export const ALERT_TEXT: Record<string, string> = {

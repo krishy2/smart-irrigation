@@ -181,6 +181,21 @@ typedef struct {
     uint16_t alert_s;           /* condition must last this long */
 } irr_flow_cfg_t;
 
+/* Soil moisture probes (capacitive, analogue). The firmware picks the input pin and
+ * feeds readings in millivolts; everything else is here. */
+#ifndef IRR_MAX_PROBES
+#define IRR_MAX_PROBES 2
+#endif
+
+typedef struct {
+    uint32_t zones;             /* bit (id-1) set: probe sits in that zone (0 = not assigned) */
+    uint16_t dry_mv;            /* calibration: reading in dry air (0 %) */
+    uint16_t wet_mv;            /* calibration: reading in a glass of water (100 %) */
+    uint8_t dry_pct;            /* at or below: the zone needs water */
+    uint8_t wet_pct;            /* at or above: the zone is skipped */
+    bool correct;               /* reading resets the zone's water balance (deficit) */
+} irr_probe_cfg_t;
+
 typedef struct {
     irr_zone_t zones[IRR_MAX_ZONES];
     uint8_t n_zones;
@@ -190,6 +205,7 @@ typedef struct {
     irr_skip_rules_t skip;
     irr_dormancy_t dormancy;
     irr_flow_cfg_t flow;
+    irr_probe_cfg_t probes[IRR_MAX_PROBES];
     uint8_t budget_pct;             /* water budget: scales every weather-adjusted run, 100 = unchanged */
     uint32_t max_zone_runtime_s;    /* hard safety limit per slot */
     float et0_reference;            /* mm/day, typical peak-season ET0 for percent mode */

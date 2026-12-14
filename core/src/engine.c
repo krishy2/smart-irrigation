@@ -135,6 +135,17 @@ uint16_t irr_plan_program(const irr_config_t *cfg, const irr_program_t *p,
                           bool adjust, irr_slot_t *out, uint16_t max_out,
                           uint16_t *factor_pct)
 {
+    return irr_plan_program_soil(cfg, p, w, deficits, NULL, month, adjust, out, max_out, factor_pct, NULL);
+}
+
+uint16_t irr_plan_program_soil(const irr_config_t *cfg, const irr_program_t *p,
+                               const irr_weather_t *w, const float *deficits, const uint8_t *soil,
+                               uint8_t month, bool adjust, irr_slot_t *out, uint16_t max_out,
+                               uint16_t *factor_pct, uint8_t *soil_skipped)
+{
+    if (soil_skipped) {
+        *soil_skipped = 0;
+    }
     plan_step_t st[IRR_MAX_STEPS];
     uint8_t ns = 0;
     float factor = 1.0f;
@@ -159,9 +170,19 @@ uint16_t irr_plan_program(const irr_config_t *cfg, const irr_program_t *p,
         if (!z || !z->enabled) {
             continue;
         }
+        uint8_t level = adjust && soil ? soil[z->id - 1] : IRR_MOIST_NONE;
+        if (level == IRR_MOIST_WET) {
+            if (soil_skipped) {
+                (*soil_skipped)++;
+            }
+            continue;
+        }
         uint32_t secs;
         if (adjust && p->adjust == IRR_ADJUST_WATER_BALANCE) {
             float d = deficits ? deficits[z->id - 1] : z->taw;
+            if (level == IRR_MOIST_DRY && d < z->taw * z->mad) {
+                d = z->taw * z->mad;        /* probe says dry: water even if the model disagrees */
+            }
             secs = (uint32_t)(irr_bucket_runtime(z, d, s->duration_s) * budget + 0.5f);
         } else {
             secs = (uint32_t)(s->duration_s * factor + 0.5f);
@@ -457,10 +478,13 @@ static int do_run_program(irr_engine_t *e, const irr_program_t *p, irr_source_t 
     irr_slot_t slots[IRR_MAX_SLOTS];
     uint16_t factor = 100;
     uint8_t month = now && now->valid ? now->month : 0;
-    uint16_t n = irr_plan_program(e->cfg, p, &e->weather, e->deficit, month, adjust, slots,
-                                  IRR_MAX_SLOTS, &factor);
+    uint8_t soil[IRR_MAX_ZONES];
+    uint8_t wet = 0;
+    irr_soil_levels(e, soil);
+    uint16_t n = irr_plan_program_soil(e->cfg, p, &e->weather, e->deficit, soil, month, adjust, slots,
+                                       IRR_MAX_SLOTS, &factor, &wet);
     if (n == 0) {
-        skip_event(e, p->id, IRR_SKIP_NO_WATER_NEEDED);
+        skip_event(e, p->id, wet ? IRR_SKIP_SOIL_WET : IRR_SKIP_NO_WATER_NEEDED);
         return 1;
     }
     uint32_t total = 0;
@@ -600,6 +624,7 @@ void irr_engine_tick(irr_engine_t *e, const irr_now_t *now)
     uint32_t mono = now->mono_s;
 
     day_rollover(e);
+    irr_soil_tick(e, mono);
     dormancy_update(e, now);
     scheduler(e, now);
 

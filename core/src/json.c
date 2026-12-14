@@ -333,6 +333,22 @@ cJSON *irr_json_config(const irr_config_t *cfg)
     cJSON_AddNumberToObject(fl, "settle", cfg->flow.settle_s);
     cJSON_AddNumberToObject(fl, "alert_delay", cfg->flow.alert_s);
 
+    cJSON *sl = cJSON_AddArrayToObject(j, "probes");
+    for (int i = 0; i < IRR_MAX_PROBES; i++) {
+        const irr_probe_cfg_t *pc = &cfg->probes[i];
+        cJSON *x = cJSON_CreateObject();
+        cJSON *zs = cJSON_AddArrayToObject(x, "zones");
+        for (int id = 1; id <= IRR_MAX_ZONES && id <= 32; id++) {
+            if (pc->zones & (1u << (id - 1))) cJSON_AddItemToArray(zs, cJSON_CreateNumber(id));
+        }
+        cJSON_AddNumberToObject(x, "dry_mv", pc->dry_mv);
+        cJSON_AddNumberToObject(x, "wet_mv", pc->wet_mv);
+        cJSON_AddNumberToObject(x, "dry_pct", pc->dry_pct);
+        cJSON_AddNumberToObject(x, "wet_pct", pc->wet_pct);
+        cJSON_AddBoolToObject(x, "correct", pc->correct);
+        cJSON_AddItemToArray(sl, x);
+    }
+
     cJSON_AddNumberToObject(j, "budget_pct", cfg->budget_pct);
     cJSON_AddNumberToObject(j, "max_zone_runtime", cfg->max_zone_runtime_s);
     cJSON_AddNumberToObject(j, "et0_reference", cfg->et0_reference);
@@ -418,6 +434,34 @@ const char *irr_json_parse_config(const cJSON *j, irr_config_t *cfg)
         get_u8(fl, "low_pct", &cfg->flow.low_pct);
         get_u16(fl, "settle", &cfg->flow.settle_s);
         get_u16(fl, "alert_delay", &cfg->flow.alert_s);
+    }
+    const cJSON *sl = cJSON_GetObjectItemCaseSensitive(j, "probes");
+    if (sl) {
+        if (!cJSON_IsArray(sl) || cJSON_GetArraySize(sl) > IRR_MAX_PROBES) return "invalid soil probes";
+        int i = 0;
+        const cJSON *x;
+        cJSON_ArrayForEach(x, sl) {
+            irr_probe_cfg_t *pc = &cfg->probes[i++];
+            if (!cJSON_IsObject(x)) return "invalid soil probe";
+            const cJSON *zs = cJSON_GetObjectItemCaseSensitive(x, "zones");
+            if (zs) {
+                if (!cJSON_IsArray(zs)) return "invalid soil probe zones";
+                uint32_t mask = 0;
+                const cJSON *z;
+                cJSON_ArrayForEach(z, zs) {
+                    if (!cJSON_IsNumber(z) || z->valueint < 1 || z->valueint > IRR_MAX_ZONES || z->valueint > 32) {
+                        return "invalid soil probe zone";
+                    }
+                    mask |= 1u << (z->valueint - 1);
+                }
+                pc->zones = mask;
+            }
+            get_u16(x, "dry_mv", &pc->dry_mv);
+            get_u16(x, "wet_mv", &pc->wet_mv);
+            get_u8(x, "dry_pct", &pc->dry_pct);
+            get_u8(x, "wet_pct", &pc->wet_pct);
+            get_bool(x, "correct", &pc->correct);
+        }
     }
     get_u8(j, "budget_pct", &cfg->budget_pct);
     get_u32(j, "max_zone_runtime", &cfg->max_zone_runtime_s);

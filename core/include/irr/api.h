@@ -91,6 +91,8 @@ typedef struct {
 } irr_plan_src_t;
 
 /* Add "budget_pct", "flow" and "plan" to a state object (docs/HTTP_API.md). */
+/* state.probes: [{id, status, zones, mv, pct, level}] per probe slot, omitted when no probe has an input. Added by irr_json_state_extras. */
+void irr_json_soil_state(cJSON *st, const irr_engine_t *e);
 void irr_json_state_extras(cJSON *st, const irr_engine_t *e, const irr_plan_src_t *plan, bool flow_input);
 
 /* ------------------------------------------------------------------ backups

@@ -62,6 +62,7 @@ typedef struct {
     int8_t temp_pin;            /* DS18B20 GPIO, -1 = none */
     float temp_offset;          /* calibration, C */
     int8_t flow_pin;            /* flow meter pulse input GPIO, -1 = none */
+    int8_t soil_pin[IRR_MAX_PROBES];    /* soil probe ADC1 GPIO, -1 = none */
 
     /* master / zone extender link (link.h) */
     uint8_t role;               /* link_role_t */
@@ -201,6 +202,13 @@ bool board_flow_pin_ok(int pin);
 cJSON *board_flow_pins_json(void);
 uint32_t flow_take(void);       /* pulses since the last call; follows g_set.flow_pin */
 void display_start(void);
+
+/* soil.c: capacitive soil moisture probes on ADC1 (CONFIG_IRR_SOIL_GPIOS) */
+void soil_start(void);
+void soil_settings_changed(void);
+bool soil_read_now(int32_t mv[IRR_MAX_PROBES]);     /* blocks ~0.6 s; takes the lock itself */
+bool board_soil_pin_ok(int pin);
+cJSON *board_soil_json(void);       /* {pins:[{gpio}], probes, switched} */
 
 /* temp.c: DS18B20 garden temperature on a GPIO from CONFIG_IRR_TEMP_GPIOS */
 void temp_start(void);
